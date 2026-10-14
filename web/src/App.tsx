@@ -1,0 +1,25 @@
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { PublicOnly, RequireAuth } from './auth/RouteGuards';
+import { Layout } from './components/Layout';
+import { DashboardPage } from './pages/DashboardPage';
+import { LoginPage } from './pages/LoginPage';
+import { ProcesoNuevoPage } from './pages/ProcesoNuevoPage';
+import { RegisterPage } from './pages/RegisterPage';
+
+export function App() {
+  return (
+    <Routes>
+      <Route element={<PublicOnly />}>
+        <Route path="/ingresar" element={<LoginPage />} />
+        <Route path="/registro" element={<RegisterPage />} />
+      </Route>
+      <Route element={<RequireAuth />}>
+        <Route element={<Layout />}>
+          <Route path="/tablero" element={<DashboardPage />} />
+          <Route path="/registros/:tipo/nuevo" element={<ProcesoNuevoPage />} />
+        </Route>
+      </Route>
+      <Route path="*" element={<Navigate to="/tablero" replace />} />
+    </Routes>
+  );
+}

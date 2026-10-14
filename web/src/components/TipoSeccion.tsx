@@ -1,0 +1,119 @@
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { listarProcesos } from '../api/procesos';
+import type { Filtros, Parte } from '../api/types';
+import { useApi } from '../hooks/useApi';
+import { mensajeDeCarga } from '../lib/errores';
+import { DESCRIPCION_TIPO, ETIQUETA_TIPO, type Tipo } from '../lib/tipos';
+
+const POR_PAGINA = 20;
+
+function resumenPartes(partes: Parte[]): string {
+  const nombres = partes.map((p) => p.nombre).filter((n): n is string => !!n);
+  if (nombres.length === 0) return '—';
+  const [a, b] = nombres;
+  return nombres.length > 2 ? `${a}, ${b} y ${nombres.length - 2} más` : nombres.join(', ');
+}
+
+function fecha(s: string): string {
+  return s.slice(0, 10);
+}
+
+interface Props {
+  tipo: Tipo;
+  filtros: Filtros;
+  /** Cambia tras una importación para forzar la recarga. */
+  recarga: number;
+}
+
+/** Listado paginado de un tipo de proceso. Se reinicia (key) al cambiar los filtros. */
+export function TipoSeccion({ tipo, filtros, recarga }: Props) {
+  const [pagina, setPagina] = useState(0);
+  const { data, error, cargando, recargar } = useApi(
+    (token, signal) => listarProcesos(token, tipo, filtros, { limit: POR_PAGINA, offset: pagina * POR_PAGINA }, signal),
+    [tipo, filtros, pagina, recarga],
+  );
+
+  const total = data?.total ?? 0;
+  const paginas = Math.max(1, Math.ceil(total / POR_PAGINA));
+
+  return (
+    <section className="tipo-seccion" aria-labelledby={`titulo-${tipo}`}>
+      <header className="tipo-cabecera">
+        <div>
+          <h2 id={`titulo-${tipo}`}>{ETIQUETA_TIPO[tipo]}</h2>
+          <p className="muted">
+            {DESCRIPCION_TIPO[tipo]} · {data ? `${total} resultado${total === 1 ? '' : 's'}` : 'cargando…'}
+          </p>
+        </div>
+        <Link className="btn-enlace" to={`/registros/${tipo}/nuevo`}>
+          + Nuevo registro {ETIQUETA_TIPO[tipo].toLowerCase()}
+        </Link>
+      </header>
+
+      {error ? (
+        <div role="alert" className="error-general">
+          No se pudieron cargar los procesos {ETIQUETA_TIPO[tipo].toLowerCase()}: {mensajeDeCarga(error)}{' '}
+          <button type="button" className="btn-enlace-inline" onClick={recargar}>
+            Reintentar
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="tabla-scroll" aria-busy={cargando}>
+            <table>
+              <thead>
+                <tr>
+                  <th>Radicado</th>
+                  <th>Estado</th>
+                  <th>Jurisdicción</th>
+                  <th>Clasificación</th>
+                  <th>Partes</th>
+                  <th>Actualizado</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data?.items.map((p) => (
+                  <tr key={p.id}>
+                    <td className="radicado">{p.radicado}</td>
+                    <td>{p.estado ?? '—'}</td>
+                    <td>{p.jurisdiccion ?? '—'}</td>
+                    <td>{p.clasificacion ?? '—'}</td>
+                    <td>{resumenPartes(p.partes)}</td>
+                    <td>{fecha(p.updated_at)}</td>
+                  </tr>
+                ))}
+                {data && data.items.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="vacio">
+                      No hay procesos {ETIQUETA_TIPO[tipo].toLowerCase()} con estos filtros.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {total > POR_PAGINA && (
+            <nav className="paginacion" aria-label={`Paginación ${ETIQUETA_TIPO[tipo]}`}>
+              <button type="button" className="btn-secundario" disabled={pagina === 0} onClick={() => setPagina(pagina - 1)}>
+                Anterior
+              </button>
+              <span>
+                Página {pagina + 1} de {paginas}
+              </span>
+              <button
+                type="button"
+                className="btn-secundario"
+                disabled={pagina + 1 >= paginas}
+                onClick={() => setPagina(pagina + 1)}
+              >
+                Siguiente
+              </button>
+            </nav>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
