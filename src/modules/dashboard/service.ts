@@ -1,5 +1,5 @@
 import type { Db } from '../../db/connection.js';
-import { TIPOS, type Tipo } from '../procesos/types.js';
+import { SIN_ESTADO, SIN_JURISDICCION, TIPOS, type Tipo } from '../procesos/types.js';
 
 export type Alcance = 'todos' | 'mios';
 
@@ -31,14 +31,11 @@ export interface FilaAgrupada {
   total: number;
 }
 
-const SIN_ESTADO = 'Sin estado';
-const SIN_JURISDICCION = 'Sin jurisdicción';
-
 /**
  * Cuenta por clave normalizada (sin distinguir mayúsculas/tildes de capitalización).
  * La etiqueta mostrada es la variante más frecuente; en empate, la primera alfabéticamente.
  */
-class Contador {
+export class Contador {
   private grupos = new Map<string, { total: number; variantes: Map<string, number> }>();
 
   constructor(private readonly vacio: string) {}

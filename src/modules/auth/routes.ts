@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { HttpError } from '../../shared/http-error.js';
+import { requireAuth } from './middleware.js';
 import type { AuthService } from './service.js';
 
 function cuerpo(body: unknown): Record<string, unknown> {
@@ -9,7 +10,7 @@ function cuerpo(body: unknown): Record<string, unknown> {
   return body as Record<string, unknown>;
 }
 
-export function authRouter(auth: AuthService): Router {
+export function authRouter(auth: AuthService, jwtSecret: string): Router {
   const router = Router();
 
   router.post('/register', async (req, res) => {
@@ -22,6 +23,12 @@ export function authRouter(auth: AuthService): Router {
     const { email, password } = cuerpo(req.body);
     const result = await auth.login({ email, password } as Parameters<AuthService['login']>[0]);
     res.json(result);
+  });
+
+  // Usuario del token actual (para que la interfaz recupere la sesión).
+  router.get('/me', requireAuth(jwtSecret), (req, res) => {
+    if (!req.user) throw new HttpError(401, 'Token requerido');
+    res.json({ user: auth.perfil(req.user.id) });
   });
 
   return router;

@@ -5,12 +5,13 @@ API REST del gestor de procesos jurídicos. Todas las respuestas son JSON.
 - **Autenticación:** `Authorization: Bearer <token>` (JWT, expira a las 24 h). Solo `/health` y `/auth/*` son públicos.
 - **Errores:** `{ "error": "mensaje" }` con el código HTTP correspondiente.
 - **Tipos de proceso:** `civil`, `penal`, `tutela`.
+- **CORS:** se permiten los orígenes de la variable de entorno `CORS_ORIGIN` (lista separada por comas; por defecto `http://localhost:5173`). El header `Content-Disposition` está expuesto para las descargas.
 
 | Código | Significado |
 |---|---|
 | 400 | Datos inválidos |
 | 401 | Token ausente, inválido o expirado; credenciales incorrectas |
-| 403 | El proceso pertenece a otro usuario |
+| 403 | El proceso pertenece a otro usuario (al modificarlo o eliminarlo) |
 | 404 | Recurso o tipo inexistente |
 | 409 | El recurso ya existe |
 
@@ -42,11 +43,37 @@ Errores: `400` (email inválido, contraseña corta, campos faltantes), `409` (em
 ```
 `200`: misma forma que el registro. Errores: `400` (campos faltantes), `401` (credenciales inválidas; el mensaje es el mismo para email inexistente y password incorrecto).
 
+### `GET /auth/me`
+Requiere token. `200 { "user": { "id", "email", "nombre" } }`. `401` si el token no es válido o el usuario ya no existe. Sirve para recuperar la sesión al recargar la interfaz.
+
+---
+
+## Catálogos
+
+### `GET /catalogos`
+Requiere token. Valores para construir formularios y filtros:
+
+```json
+{
+  "tipos": ["civil", "penal", "tutela"],
+  "roles": { "civil": ["demandante", "demandado"], "penal": ["..."], "tutela": ["accionante", "accionado"] },
+  "detalle": { "civil": ["auto_seguir_adelante", "..."], "penal": ["delito", "..."], "tutela": [] },
+  "estados": ["Despacho", "Secretaria", "Sin estado"],
+  "jurisdicciones": ["Civil", "Penal", "Sin jurisdicción"],
+  "clasificaciones": ["Ejecutivo", "Verbal", "Sin clasificación"],
+  "estadosPorTipo": { "civil": ["Despacho"], "penal": ["Secretaria"], "tutela": [] },
+  "etiquetasVacias": { "estado": "Sin estado", "jurisdiccion": "Sin jurisdicción", "clasificacion": "Sin clasificación" }
+}
+```
+`estados` y `jurisdicciones` salen de los datos existentes (variantes de mayúsculas y tildes unificadas) y se pueden pasar tal cual como filtro `estado` / `jurisdiccion` del listado. Son texto libre: el servidor no valida contra una lista cerrada.
+
 ---
 
 ## Procesos
 
 Requieren token. Cada proceso queda asociado al usuario que lo crea (`user_id`). El `radicado` es único por tipo.
+
+**Propiedad:** todos los usuarios autenticados pueden **ver** todos los procesos. Solo el propietario puede **modificar** o **eliminar** el suyo (`403` en caso contrario, incluida la importación y las operaciones masivas, que son todo o nada). Los procesos sin propietario (anteriores a la autenticación) los puede modificar o eliminar cualquiera; al modificarlos pasan a nombre de quien los modificó.
 
 ### Forma de un proceso
 ```json
@@ -86,12 +113,33 @@ Requieren token. Cada proceso queda asociado al usuario que lo crea (`user_id`).
 | `penal` | `denunciante`, `victima`, `apoderado_victima`, `procesado`, `apoderado_procesado` |
 | `tutela` | `accionante`, `accionado` |
 
+### Paginación y filtros del listado
+Aplican a `GET /procesos`, `GET /procesos/:tipo` y `GET /procesos/exportar` (la exportación ignora `limit` y `offset`).
+
+| Parámetro | Descripción |
+|---|---|
+| `limit` | Entero entre 1 y 200. Por defecto 50 |
+| `offset` | Entero ≥ 0. Por defecto 0 |
+| `q` | Texto a buscar en el radicado y en el nombre o la identificación de las partes (sin distinguir mayúsculas) |
+| `radicado` | Fragmento del radicado; ignora espacios y mayúsculas |
+| `nombre` | Fragmento del nombre de alguna de las partes |
+| `identificacion` | Fragmento del número de identificación de alguna parte; ignora puntos y espacios |
+| `clasificacion` | Igual que `estado`. `Sin clasificación` selecciona los vacíos |
+| `estado` | Coincidencia exacta sin distinguir mayúsculas ni tildes. `Sin estado` selecciona los vacíos |
+| `jurisdiccion` | Igual que `estado`. `Sin jurisdicción` selecciona los vacíos |
+| `mios` | `true` limita a los procesos del usuario autenticado |
+
+`total` refleja los filtros aplicados. Valores fuera de rango responden `400`.
+
 ### `GET /procesos`
-Todos los procesos agrupados por tipo: `{ "civil": { "total", "items" }, "penal": {...}, "tutela": {...} }`.
+Procesos agrupados por tipo, cada uno paginado: `{ "civil": { "total", "items", "limit", "offset" }, "penal": {...}, "tutela": {...} }`.
 
 ### `GET /procesos/:tipo`
-Lista de un tipo, ordenada por radicado. Parámetros opcionales: `limit`, `offset` (enteros ≥ 0).
-`200 { "tipo": "civil", "total": 553, "items": [ ... ] }`. `404` si el tipo no existe.
+Lista de un tipo, ordenada por radicado.
+`200 { "tipo": "civil", "total": 553, "items": [ ... ], "limit": 50, "offset": 0 }`. `404` si el tipo no existe.
+
+### `GET /procesos/exportar`
+Descarga un `.xlsx` con las hojas `CIVIL`, `GARANTIAS Y CONOCIMIENTO` y `TUTELAS` y la misma disposición de columnas que la importación, así que el archivo exportado se puede volver a importar. Parámetros: `tipo` (una sola hoja) y los filtros anteriores. Respuesta con `Content-Disposition: attachment; filename="procesos-todos.xlsx"`.
 
 ### `GET /procesos/:tipo/:radicado`
 Un proceso. `404` si no existe. El radicado va codificado en la URL (`2587540890012005%2000025`).
@@ -101,7 +149,7 @@ Crea un proceso. Cuerpo: `radicado` (obligatorio) y, opcionalmente, `estado`, `j
 `201` con el proceso creado. Errores: `400` (datos o rol inválido), `409` (radicado existente).
 
 ### `PUT /procesos/:tipo/:radicado`
-Reemplaza por completo los campos, el detalle y las partes. El propietario no cambia. `200` con el proceso; `404` si no existe.
+Reemplaza por completo los campos, el detalle y las partes. El propietario no cambia (salvo que el proceso no tuviera uno). `200` con el proceso; `404` si no existe; `403` si pertenece a otro usuario.
 
 ### `DELETE /procesos/:tipo/:radicado`
 Elimina un proceso propio. `204`; `404` si no existe; `403` si pertenece a otro usuario.
@@ -116,7 +164,7 @@ Hojas reconocidas por nombre: `CIVIL`, `GARANTIAS Y CONOCIMIENTO`, `TUTELAS`. La
 
 | Modo | Efecto |
 |---|---|
-| `upsert` (por defecto) | Crea los radicados nuevos y actualiza los existentes. |
+| `upsert` (por defecto) | Crea los radicados nuevos y actualiza los existentes. `403` (sin aplicar nada) si alguno es de otro usuario. |
 | `sync` | Como `upsert`, y además elimina los procesos **propios** de las hojas presentes que ya no aparecen en el archivo. |
 | `eliminar` | Elimina los radicados del archivo. `403` (sin borrar nada) si alguno es de otro usuario. |
 
@@ -131,7 +179,7 @@ Hojas reconocidas por nombre: `CIVIL`, `GARANTIAS Y CONOCIMIENTO`, `TUTELAS`. La
   "errores": [{ "hoja": "CIVIL", "fila": 3, "mensaje": "Fila sin radicado" }]
 }
 ```
-Las filas sin radicado (con datos) y los radicados duplicados se reportan en `errores` sin abortar la importación. `400` si falta el archivo, no es un Excel válido, no tiene hojas reconocibles o el modo es inválido.
+Las filas sin radicado (con datos) y los radicados duplicados se reportan en `errores` sin abortar la importación. `400` si falta el archivo, no es un Excel válido, no tiene hojas reconocibles o el modo es inválido. `413` si el archivo supera 20 MB.
 
 ---
 

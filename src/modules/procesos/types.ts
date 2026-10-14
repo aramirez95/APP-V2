@@ -66,3 +66,8 @@ export interface Proceso extends ProcesoInput {
 export function normalizarRadicado(value: string): string {
   return value.trim().replace(/\s+/g, ' ');
 }
+
+/** Etiquetas con las que se muestran los valores vacíos de estado y jurisdicción. */
+export const SIN_ESTADO = 'Sin estado';
+export const SIN_JURISDICCION = 'Sin jurisdicción';
+export const SIN_CLASIFICACION = 'Sin clasificación';

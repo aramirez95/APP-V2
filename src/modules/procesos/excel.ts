@@ -4,6 +4,7 @@ import {
   normalizarRadicado,
   type Parte,
   type ParteCampo,
+  type Proceso,
   type ProcesoInput,
   type Tipo,
 } from './types.js';
@@ -203,4 +204,63 @@ export async function leerExcel(buffer: Buffer): Promise<ResultadoExcel> {
   }
 
   return resultado;
+}
+
+const NOMBRES_HOJA: Record<Tipo, string> = {
+  civil: 'CIVIL',
+  penal: 'GARANTIAS Y CONOCIMIENTO',
+  tutela: 'TUTELAS',
+};
+
+/**
+ * Genera un .xlsx con la misma disposición de columnas que lee leerExcel,
+ * de modo que lo exportado se puede volver a importar sin cambios.
+ */
+export async function generarExcel(porTipo: Partial<Record<Tipo, Proceso[]>>): Promise<Buffer> {
+  const wb = new ExcelJS.Workbook();
+
+  for (const spec of SPECS) {
+    const procesos = porTipo[spec.tipo];
+    if (!procesos) continue;
+    const ws = wb.addWorksheet(NOMBRES_HOJA[spec.tipo]);
+
+    const columnas = new Map<number, { titulo: string; valor: (p: Proceso) => string | null }>();
+    const c = spec.columnas;
+    columnas.set(c.radicado, { titulo: 'RADICADO', valor: (p) => p.radicado });
+    columnas.set(c.estado, { titulo: 'ESTADO', valor: (p) => p.estado });
+    columnas.set(c.jurisdiccion, { titulo: 'JURISDICCIÓN', valor: (p) => p.jurisdiccion });
+    columnas.set(c.clasificacion, { titulo: 'CLASIFICACIÓN', valor: (p) => p.clasificacion });
+    columnas.set(c.subclasificacion, { titulo: 'SUBCLASIFICACIÓN', valor: (p) => p.subclasificacion });
+    columnas.set(c.observaciones, { titulo: 'OBSERVACIONES', valor: (p) => p.observaciones });
+    for (const [campo, col] of Object.entries(spec.detalle)) {
+      columnas.set(col, { titulo: campo.replace(/_/g, ' ').toUpperCase(), valor: (p) => p.detalle[campo] ?? null });
+    }
+    for (const g of spec.partes) {
+      g.campos.forEach((campo, i) => {
+        columnas.set(g.col + i, {
+          titulo: `${g.rol} ${g.orden} ${campo}`.replace(/_/g, ' ').toUpperCase(),
+          valor: (p) => p.partes.find((x) => x.rol === g.rol && x.orden === g.orden)?.[campo] ?? null,
+        });
+      });
+    }
+
+    const ancho = Math.max(...columnas.keys());
+    const cabecera = ws.getRow(1);
+    for (const [col, def] of columnas) cabecera.getCell(col).value = def.titulo;
+    cabecera.font = { bold: true };
+    cabecera.commit();
+
+    procesos.forEach((p, i) => {
+      const fila = ws.getRow(i + 2);
+      for (const [col, def] of columnas) {
+        const v = def.valor(p);
+        if (v !== null) fila.getCell(col).value = v;
+      }
+      fila.commit();
+    });
+    ws.views = [{ state: 'frozen', ySplit: 1 }];
+    ws.columns = Array.from({ length: ancho }, (_, i) => ({ width: i === 0 ? 26 : 18 }));
+  }
+
+  return Buffer.from(await wb.xlsx.writeBuffer());
 }

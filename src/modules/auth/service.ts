@@ -84,7 +84,13 @@ export function createAuthService(db: Db, jwtSecret: string) {
     return firmar(user);
   }
 
-  return { register, login };
+  function perfil(id: number): AuthUser {
+    const row = db.prepare('SELECT id, email, nombre FROM users WHERE id = ?').get(id) as AuthUser | undefined;
+    if (!row) throw new HttpError(401, 'Usuario inexistente');
+    return row;
+  }
+
+  return { register, login, perfil };
 }
 
 export type AuthService = ReturnType<typeof createAuthService>;

@@ -2,6 +2,9 @@ import type { Db } from '../../db/connection.js';
 import { HttpError } from '../../shared/http-error.js';
 import {
   DETALLE_TABLAS,
+  SIN_ESTADO,
+  SIN_CLASIFICACION,
+  SIN_JURISDICCION,
   type Parte,
   type Proceso,
   type ProcesoInput,
@@ -33,17 +36,27 @@ export function propietario(db: Db, tipo: Tipo, radicado: string): number | null
   return row?.user_id;
 }
 
-/** Lanza 403 si el proceso existe y no pertenece al usuario. */
-export function exigirPropietario(db: Db, tipo: Tipo, radicado: string, userId: number): void {
+/**
+ * Lanza 403 si el proceso pertenece a otro usuario. Los procesos sin propietario
+ * (anteriores a la autenticación) pueden ser modificados o eliminados por cualquiera.
+ */
+export function exigirPropietario(
+  db: Db,
+  tipo: Tipo,
+  radicado: string,
+  userId: number,
+  accion: 'modificar' | 'eliminar',
+): void {
   const dueño = propietario(db, tipo, radicado);
-  if (dueño !== undefined && dueño !== userId) {
-    throw new HttpError(403, `No puedes eliminar el proceso ${radicado}: pertenece a otro usuario`);
+  if (dueño !== undefined && dueño !== null && dueño !== userId) {
+    throw new HttpError(403, `No puedes ${accion} el proceso ${radicado}: pertenece a otro usuario`);
   }
 }
 
 /**
  * Inserta o reemplaza por completo un proceso (campos, detalle y partes).
- * El propietario se fija al crear y no cambia al actualizar.
+ * El propietario se fija al crear; al actualizar solo se asigna si el proceso no tenía uno.
+ * Modificar un proceso de otro usuario lanza 403.
  */
 export function guardarProceso(db: Db, p: ProcesoInput, userId: number): 'creado' | 'actualizado' {
   const existente = buscarId(db, p.tipo, p.radicado);
@@ -57,11 +70,12 @@ export function guardarProceso(db: Db, p: ProcesoInput, userId: number): 'creado
       .run(p.tipo, p.radicado, p.estado, p.jurisdiccion, p.clasificacion, p.subclasificacion, p.observaciones, userId);
     id = Number(info.lastInsertRowid);
   } else {
+    exigirPropietario(db, p.tipo, p.radicado, userId, 'modificar');
     id = existente;
     db.prepare(
       `UPDATE procesos SET estado = ?, jurisdiccion = ?, clasificacion = ?, subclasificacion = ?,
-         observaciones = ?, updated_at = datetime('now') WHERE id = ?`,
-    ).run(p.estado, p.jurisdiccion, p.clasificacion, p.subclasificacion, p.observaciones, id);
+         observaciones = ?, user_id = COALESCE(user_id, ?), updated_at = datetime('now') WHERE id = ?`,
+    ).run(p.estado, p.jurisdiccion, p.clasificacion, p.subclasificacion, p.observaciones, userId, id);
   }
 
   const detalle = DETALLE_TABLAS[p.tipo];
@@ -100,29 +114,30 @@ export function eliminarProceso(db: Db, tipo: Tipo, radicado: string): boolean {
 }
 
 function hidratar(db: Db, tipo: Tipo, filas: Fila[]): Proceso[] {
-  if (filas.length === 0) return [];
-
   const partesPorProceso = new Map<number, Parte[]>();
-  const partes = db
-    .prepare(
-      `SELECT pa.* FROM partes pa JOIN procesos p ON p.id = pa.proceso_id
-       WHERE p.tipo = ? ORDER BY pa.proceso_id, pa.id`,
-    )
-    .all(tipo) as (Parte & { id: number; proceso_id: number })[];
-  for (const { id: _id, proceso_id, ...parte } of partes) {
-    const lista = partesPorProceso.get(proceso_id) ?? [];
-    lista.push(parte);
-    partesPorProceso.set(proceso_id, lista);
-  }
-
   const detalles = new Map<number, Record<string, string | null>>();
   const def = DETALLE_TABLAS[tipo];
-  if (def) {
-    const rows = db.prepare(`SELECT * FROM ${def.tabla}`).all() as ({ proceso_id: number } & Record<
-      string,
-      string | null
-    >)[];
-    for (const { proceso_id, ...resto } of rows) detalles.set(proceso_id, resto);
+
+  // Por bloques para no superar el máximo de variables de SQLite en exportaciones grandes.
+  for (let i = 0; i < filas.length; i += 500) {
+    const ids = filas.slice(i, i + 500).map((f) => f.id);
+    const marcas = ids.map(() => '?').join(', ');
+
+    const partes = db
+      .prepare(`SELECT * FROM partes WHERE proceso_id IN (${marcas}) ORDER BY proceso_id, id`)
+      .all(...ids) as (Parte & { id: number; proceso_id: number })[];
+    for (const { id: _id, proceso_id, ...parte } of partes) {
+      const lista = partesPorProceso.get(proceso_id) ?? [];
+      lista.push(parte);
+      partesPorProceso.set(proceso_id, lista);
+    }
+
+    if (def) {
+      const rows = db
+        .prepare(`SELECT * FROM ${def.tabla} WHERE proceso_id IN (${marcas})`)
+        .all(...ids) as ({ proceso_id: number } & Record<string, string | null>)[];
+      for (const { proceso_id, ...resto } of rows) detalles.set(proceso_id, resto);
+    }
   }
 
   return filas.map((f) => ({
@@ -132,18 +147,90 @@ function hidratar(db: Db, tipo: Tipo, filas: Fila[]): Proceso[] {
   }));
 }
 
+export interface Filtros {
+  /** Texto a buscar en radicado y en nombre o identificación de las partes. */
+  q?: string;
+  /** Estado (sin distinguir mayúsculas); SIN_ESTADO selecciona los vacíos. */
+  estado?: string;
+  jurisdiccion?: string;
+  clasificacion?: string;
+  /** Fragmento del radicado (ignora espacios y mayúsculas). */
+  radicado?: string;
+  /** Fragmento del número de identificación de alguna de las partes (ignora puntos y espacios). */
+  identificacion?: string;
+  /** Fragmento del nombre de alguna de las partes. */
+  nombre?: string;
+  /** Solo procesos de este usuario. */
+  userId?: number;
+}
+
+export interface Paginacion {
+  limit?: number;
+  offset?: number;
+}
+
+const minusculas = (s: string) => s.trim().toLocaleLowerCase('es');
+
+function construirWhere(tipo: Tipo, f: Filtros): { where: string; params: (string | number)[] } {
+  const cond = ['tipo = ?'];
+  const params: (string | number)[] = [tipo];
+
+  const campoVacio = (campo: 'estado' | 'jurisdiccion' | 'clasificacion', valor: string | undefined, sinValor: string) => {
+    if (valor === undefined || valor.trim() === '') return;
+    if (minusculas(valor) === minusculas(sinValor)) {
+      cond.push(`(${campo} IS NULL OR TRIM(${campo}) = '')`);
+    } else {
+      cond.push(`lower_es(TRIM(${campo})) = ?`);
+      params.push(minusculas(valor));
+    }
+  };
+  campoVacio('estado', f.estado, SIN_ESTADO);
+  campoVacio('jurisdiccion', f.jurisdiccion, SIN_JURISDICCION);
+  campoVacio('clasificacion', f.clasificacion, SIN_CLASIFICACION);
+
+  const sinEspacios = (s: string) => minusculas(s).replace(/\s+/g, '');
+  const soloDigitos = (s: string) => minusculas(s).replace(/[\s.,]/g, '');
+  if (f.radicado !== undefined && f.radicado.trim() !== '') {
+    cond.push(`instr(replace(lower_es(radicado), ' ', ''), ?) > 0`);
+    params.push(sinEspacios(f.radicado));
+  }
+  if (f.identificacion !== undefined && f.identificacion.trim() !== '') {
+    cond.push(`EXISTS (SELECT 1 FROM partes pa WHERE pa.proceso_id = procesos.id
+      AND instr(replace(replace(replace(lower_es(pa.identificacion), '.', ''), ',', ''), ' ', ''), ?) > 0)`);
+    params.push(soloDigitos(f.identificacion));
+  }
+  if (f.nombre !== undefined && f.nombre.trim() !== '') {
+    cond.push(`EXISTS (SELECT 1 FROM partes pa WHERE pa.proceso_id = procesos.id
+      AND instr(lower_es(pa.nombre), ?) > 0)`);
+    params.push(minusculas(f.nombre));
+  }
+
+  if (f.q !== undefined && f.q.trim() !== '') {
+    const q = minusculas(f.q);
+    cond.push(`(instr(lower_es(radicado), ?) > 0 OR EXISTS (
+      SELECT 1 FROM partes pa WHERE pa.proceso_id = procesos.id
+        AND (instr(lower_es(pa.nombre), ?) > 0 OR instr(lower_es(pa.identificacion), ?) > 0)))`);
+    params.push(q, q, q);
+  }
+  if (f.userId !== undefined) {
+    cond.push('user_id = ?');
+    params.push(f.userId);
+  }
+  return { where: cond.join(' AND '), params };
+}
+
 export function listarPorTipo(
   db: Db,
   tipo: Tipo,
-  opts: { limit?: number; offset?: number } = {},
+  filtros: Filtros = {},
+  { limit, offset }: Paginacion = {},
 ): { total: number; items: Proceso[] } {
-  const total = (db.prepare('SELECT COUNT(*) AS n FROM procesos WHERE tipo = ?').get(tipo) as { n: number }).n;
-  const limit = opts.limit ?? -1;
+  const { where, params } = construirWhere(tipo, filtros);
+  const total = (db.prepare(`SELECT COUNT(*) AS n FROM procesos WHERE ${where}`).get(...params) as { n: number }).n;
   const filas = db
-    .prepare('SELECT * FROM procesos WHERE tipo = ? ORDER BY radicado LIMIT ? OFFSET ?')
-    .all(tipo, limit, opts.offset ?? 0) as Fila[];
-  const todos = hidratar(db, tipo, filas);
-  return { total, items: todos };
+    .prepare(`SELECT * FROM procesos WHERE ${where} ORDER BY radicado LIMIT ? OFFSET ?`)
+    .all(...params, limit ?? -1, offset ?? 0) as Fila[];
+  return { total, items: hidratar(db, tipo, filas) };
 }
 
 export function obtenerProceso(db: Db, tipo: Tipo, radicado: string): Proceso | undefined {
@@ -166,7 +253,7 @@ export function importar(
     if (modo === 'eliminar') {
       // Todo o nada: si alguno es de otro usuario se lanza 403 y la transacción se revierte.
       for (const p of procesos) {
-        exigirPropietario(db, p.tipo, p.radicado, userId);
+        exigirPropietario(db, p.tipo, p.radicado, userId, 'eliminar');
         if (eliminarProceso(db, p.tipo, p.radicado)) resumen.eliminados++;
       }
       return;

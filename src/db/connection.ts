@@ -9,5 +9,7 @@ export function openDb(path: string): Db {
   const db = new Database(path);
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
+  // LOWER() de SQLite solo entiende ASCII; esta versión respeta tildes y eñes.
+  db.function('lower_es', { deterministic: true }, (v) => (v == null ? null : String(v).toLocaleLowerCase('es')));
   return db;
 }
