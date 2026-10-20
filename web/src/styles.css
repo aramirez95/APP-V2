@@ -228,3 +228,28 @@ td.vacio, .vacio-general { text-align: center; color: var(--muted); padding: 24p
 @media (max-width: 600px) {
   .panel-fila { align-items: stretch; }
 }
+
+/* Formulario de procesos */
+.proceso-form { display: grid; gap: 16px; }
+.grupo { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 12px 16px 4px; margin: 0; }
+.grupo legend { font-weight: 700; padding: 0 6px; }
+.rejilla { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 16px; }
+.campo textarea { width: 100%; padding: 10px 12px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
+.form-acciones { display: flex; gap: 12px; align-items: center; }
+.form-acciones button[type='submit'] { width: auto; }
+.solo-lector { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.celda-acciones { white-space: nowrap; }
+button.btn-peligro { width: auto; padding: 6px 12px; font: inherit; font-weight: 600; font-size: 0.9rem; color: var(--danger); background: var(--danger-bg); border: 1px solid var(--danger); border-radius: 8px; cursor: pointer; }
+
+/* Secciones de partes colapsables */
+.partes-barra { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 4px; }
+.partes-barra h2 { margin: 0; font-size: 1.15rem; }
+.grupo-parte { padding: 0; overflow: hidden; }
+.grupo-toggle { display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 16px; font: inherit; text-align: left; color: var(--text); background: transparent; border: 0; cursor: pointer; }
+.grupo-toggle:hover { background: color-mix(in srgb, var(--primary) 8%, transparent); }
+.grupo-toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.grupo-flecha { width: 1em; color: var(--primary); }
+.grupo-titulo { font-weight: 700; }
+.grupo-resumen { margin-left: auto; color: var(--muted); font-size: 0.875rem; font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grupo-parte .rejilla { padding: 4px 16px 4px; border-top: 1px solid var(--border); padding-top: 14px; }
+.grupo-parte .rejilla[hidden] { display: none; }

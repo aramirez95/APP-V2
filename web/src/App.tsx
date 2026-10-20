@@ -3,6 +3,7 @@ import { PublicOnly, RequireAuth } from './auth/RouteGuards';
 import { Layout } from './components/Layout';
 import { DashboardPage } from './pages/DashboardPage';
 import { LoginPage } from './pages/LoginPage';
+import { ProcesoEditarPage } from './pages/ProcesoEditarPage';
 import { ProcesoNuevoPage } from './pages/ProcesoNuevoPage';
 import { RegisterPage } from './pages/RegisterPage';
 
@@ -17,6 +18,7 @@ export function App() {
         <Route element={<Layout />}>
           <Route path="/tablero" element={<DashboardPage />} />
           <Route path="/registros/:tipo/nuevo" element={<ProcesoNuevoPage />} />
+          <Route path="/registros/:tipo/:radicado/editar" element={<ProcesoEditarPage />} />
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/tablero" replace />} />

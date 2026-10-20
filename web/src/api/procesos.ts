@@ -1,5 +1,5 @@
 import { request } from './client';
-import type { Filtros, ListaProcesos, ModoImportacion, ResultadoImportacion } from './types';
+import type { Filtros, ListaProcesos, ModoImportacion, Proceso, ResultadoImportacion } from './types';
 import type { Tipo } from '../lib/tipos';
 
 export function listarProcesos(
@@ -25,3 +25,19 @@ export function importarExcel(token: string, archivo: File, modo: ModoImportacio
   body.append('archivo', archivo);
   return request<ResultadoImportacion>(`/procesos/importar?modo=${modo}`, { method: 'POST', body, token });
 }
+
+const ruta = (tipo: Tipo, radicado: string) => `/procesos/${tipo}/${encodeURIComponent(radicado)}`;
+
+export type CuerpoProceso = ReturnType<typeof import('../lib/formulario').cuerpoProceso>;
+
+export const obtenerProceso = (token: string, tipo: Tipo, radicado: string, signal?: AbortSignal) =>
+  request<Proceso>(ruta(tipo, radicado), { token, signal });
+
+export const crearProceso = (token: string, tipo: Tipo, body: CuerpoProceso) =>
+  request<Proceso>(`/procesos/${tipo}`, { method: 'POST', body, token });
+
+export const actualizarProceso = (token: string, tipo: Tipo, radicado: string, body: CuerpoProceso) =>
+  request<Proceso>(ruta(tipo, radicado), { method: 'PUT', body, token });
+
+export const eliminarProceso = (token: string, tipo: Tipo, radicado: string) =>
+  request<null>(ruta(tipo, radicado), { method: 'DELETE', token });

@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { listarProcesos } from '../api/procesos';
-import type { Filtros, Parte } from '../api/types';
+import { eliminarProceso, listarProcesos } from '../api/procesos';
+import { ApiError } from '../api/client';
+import type { Filtros, Parte, Proceso } from '../api/types';
+import { useAuth } from '../auth/AuthContext';
 import { useApi } from '../hooks/useApi';
 import { mensajeDeCarga } from '../lib/errores';
 import { DESCRIPCION_TIPO, ETIQUETA_TIPO, type Tipo } from '../lib/tipos';
@@ -28,11 +30,34 @@ interface Props {
 
 /** Listado paginado de un tipo de proceso. Se reinicia (key) al cambiar los filtros. */
 export function TipoSeccion({ tipo, filtros, recarga }: Props) {
+  const { token, user } = useAuth();
   const [pagina, setPagina] = useState(0);
+  const [confirmando, setConfirmando] = useState<number | null>(null);
+  const [errorEliminar, setErrorEliminar] = useState<string | null>(null);
   const { data, error, cargando, recargar } = useApi(
     (token, signal) => listarProcesos(token, tipo, filtros, { limit: POR_PAGINA, offset: pagina * POR_PAGINA }, signal),
     [tipo, filtros, pagina, recarga],
   );
+
+  const puedeEditar = (p: Proceso) => p.user_id === null || p.user_id === user?.id;
+
+  async function eliminar(p: Proceso) {
+    setErrorEliminar(null);
+    try {
+      await eliminarProceso(token!, tipo, p.radicado);
+      setConfirmando(null);
+      // Si era el último de la página, retrocede para no quedar en una página vacía.
+      if (data && data.items.length === 1 && pagina > 0) setPagina(pagina - 1);
+      else recargar();
+    } catch (err) {
+      setConfirmando(null);
+      setErrorEliminar(
+        err instanceof ApiError && err.status === 403
+          ? `No puedes eliminar el proceso ${p.radicado}: pertenece a otro usuario.`
+          : `No se pudo eliminar el proceso ${p.radicado}.`,
+      );
+    }
+  }
 
   const total = data?.total ?? 0;
   const paginas = Math.max(1, Math.ceil(total / POR_PAGINA));
@@ -60,6 +85,11 @@ export function TipoSeccion({ tipo, filtros, recarga }: Props) {
         </div>
       ) : (
         <>
+          {errorEliminar && (
+            <div role="alert" className="error-general">
+              {errorEliminar}
+            </div>
+          )}
           <div className="tabla-scroll" aria-busy={cargando}>
             <table>
               <thead>
@@ -70,6 +100,7 @@ export function TipoSeccion({ tipo, filtros, recarga }: Props) {
                   <th>Clasificación</th>
                   <th>Partes</th>
                   <th>Actualizado</th>
+                  <th>Acciones</th>
                 </tr>
               </thead>
               <tbody>
@@ -81,11 +112,44 @@ export function TipoSeccion({ tipo, filtros, recarga }: Props) {
                     <td>{p.clasificacion ?? '—'}</td>
                     <td>{resumenPartes(p.partes)}</td>
                     <td>{fecha(p.updated_at)}</td>
+                    <td className="celda-acciones">
+                      {!puedeEditar(p) ? (
+                        <span className="muted">Solo lectura</span>
+                      ) : confirmando === p.id ? (
+                        <span role="group" aria-label={`Confirmar eliminación de ${p.radicado}`}>
+                          ¿Eliminar?{' '}
+                          <button type="button" className="btn-peligro" onClick={() => eliminar(p)}>
+                            Sí, eliminar
+                          </button>{' '}
+                          <button type="button" className="btn-secundario" onClick={() => setConfirmando(null)}>
+                            No
+                          </button>
+                        </span>
+                      ) : (
+                        <>
+                          <Link
+                            className="btn-enlace"
+                            to={`/registros/${tipo}/${encodeURIComponent(p.radicado)}/editar`}
+                            aria-label={`Modificar ${p.radicado}`}
+                          >
+                            Modificar
+                          </Link>{' '}
+                          <button
+                            type="button"
+                            className="btn-secundario"
+                            aria-label={`Eliminar ${p.radicado}`}
+                            onClick={() => setConfirmando(p.id)}
+                          >
+                            Eliminar
+                          </button>
+                        </>
+                      )}
+                    </td>
                   </tr>
                 ))}
                 {data && data.items.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="vacio">
+                    <td colSpan={7} className="vacio">
                       No hay procesos {ETIQUETA_TIPO[tipo].toLowerCase()} con estos filtros.
                     </td>
                   </tr>
