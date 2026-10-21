@@ -10,6 +10,7 @@ export function Layout() {
           LBS
         </Link>
         <div className="barra-usuario">
+          {user?.rol === 'superadmin' && <Link to="/usuarios">Usuarios</Link>}
           <span>{user?.nombre}</span>
           <button type="button" className="btn-secundario" onClick={cerrarSesion}>
             Cerrar sesión

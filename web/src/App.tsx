@@ -1,11 +1,12 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
-import { PublicOnly, RequireAuth } from './auth/RouteGuards';
+import { PublicOnly, RequireAuth, RequireSuperadmin } from './auth/RouteGuards';
 import { Layout } from './components/Layout';
 import { DashboardPage } from './pages/DashboardPage';
 import { LoginPage } from './pages/LoginPage';
 import { ProcesoEditarPage } from './pages/ProcesoEditarPage';
 import { ProcesoNuevoPage } from './pages/ProcesoNuevoPage';
 import { RegisterPage } from './pages/RegisterPage';
+import { UsuariosPage } from './pages/UsuariosPage';
 
 export function App() {
   return (
@@ -19,6 +20,9 @@ export function App() {
           <Route path="/tablero" element={<DashboardPage />} />
           <Route path="/registros/:tipo/nuevo" element={<ProcesoNuevoPage />} />
           <Route path="/registros/:tipo/:radicado/editar" element={<ProcesoEditarPage />} />
+          <Route element={<RequireSuperadmin />}>
+            <Route path="/usuarios" element={<UsuariosPage />} />
+          </Route>
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/tablero" replace />} />

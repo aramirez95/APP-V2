@@ -27,8 +27,9 @@ async function rechazo(p: Promise<unknown>): Promise<HttpError> {
 }
 
 describe('register', () => {
-  it('guarda el usuario con el password hasheado y devuelve un JWT de 24h', async () => {
-    const { user, token } = await auth.register(USER);
+  it('guarda el usuario pendiente con el password hasheado y sin devolver token', async () => {
+    const { user, ...resto } = await auth.register(USER);
+    expect(resto).not.toHaveProperty('token');
 
     const row = db.prepare('SELECT * FROM users').get() as {
       id: number;
@@ -40,13 +41,8 @@ describe('register', () => {
     expect(row.nombre).toBe('Ana');
     expect(row.password_hash).not.toBe(USER.password);
     expect(row.password_hash).toMatch(/^\$2[aby]\$/);
-    expect(user).toEqual({ id: row.id, email: 'ana@example.com', nombre: 'Ana' });
+    expect(user).toEqual({ id: row.id, email: 'ana@example.com', nombre: 'Ana', rol: 'usuario', estado: 'pendiente' });
     expect(user).not.toHaveProperty('password_hash');
-
-    const payload = jwt.verify(token, SECRET) as jwt.JwtPayload;
-    expect(payload.sub).toBe(String(row.id));
-    expect(payload.email).toBe('ana@example.com');
-    expect(payload.exp! - payload.iat!).toBe(24 * 60 * 60);
   });
 
   it('falla con email duplicado, también si cambian las mayúsculas', async () => {
@@ -66,6 +62,15 @@ describe('register', () => {
 describe('login', () => {
   beforeEach(async () => {
     await auth.register(USER);
+    db.prepare("UPDATE users SET estado = 'aprobado'").run();
+  });
+
+  it('403 si la cuenta está pendiente o rechazada (solo con la contraseña correcta)', async () => {
+    db.prepare("UPDATE users SET estado = 'pendiente'").run();
+    expect((await rechazo(auth.login({ email: 'ana@example.com', password: USER.password }))).status).toBe(403);
+    expect((await rechazo(auth.login({ email: 'ana@example.com', password: 'otra-clave-1' }))).status).toBe(401);
+    db.prepare("UPDATE users SET estado = 'rechazado'").run();
+    expect((await rechazo(auth.login({ email: 'ana@example.com', password: USER.password }))).status).toBe(403);
   });
 
   it('devuelve un JWT con credenciales correctas', async () => {

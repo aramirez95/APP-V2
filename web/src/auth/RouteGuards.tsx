@@ -15,3 +15,10 @@ export function PublicOnly() {
   if (token) return <Navigate to="/tablero" replace />;
   return <Outlet />;
 }
+
+/** Solo superadmin; el resto vuelve al tablero. */
+export function RequireSuperadmin() {
+  const { user } = useAuth();
+  if (user?.rol !== 'superadmin') return <Navigate to="/tablero" replace />;
+  return <Outlet />;
+}

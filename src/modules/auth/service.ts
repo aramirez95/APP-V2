@@ -17,12 +17,25 @@ interface UserRow {
   email: string;
   password_hash: string;
   nombre: string;
+  rol: Rol;
+  estado: EstadoUsuario;
 }
+
+export type Rol = 'superadmin' | 'usuario';
+export type EstadoUsuario = 'pendiente' | 'aprobado' | 'rechazado';
 
 export interface AuthUser {
   id: number;
   email: string;
   nombre: string;
+  rol: Rol;
+  estado: EstadoUsuario;
+}
+
+/** El registro no da acceso: la cuenta queda pendiente hasta que un superadmin la autorice. */
+export interface RegisterResult {
+  user: AuthUser;
+  mensaje: string;
 }
 
 export interface AuthResult {
@@ -41,7 +54,7 @@ export function normalizarEmail(email: string): string {
 
 export function createAuthService(db: Db, jwtSecret: string) {
   function firmar(row: UserRow): AuthResult {
-    const user: AuthUser = { id: row.id, email: row.email, nombre: row.nombre };
+    const user: AuthUser = { id: row.id, email: row.email, nombre: row.nombre, rol: row.rol, estado: row.estado };
     const token = jwt.sign({ email: user.email }, jwtSecret, {
       subject: String(user.id),
       expiresIn: TOKEN_TTL,
@@ -49,7 +62,7 @@ export function createAuthService(db: Db, jwtSecret: string) {
     return { user, token };
   }
 
-  async function register(input: { email: string; password: string; nombre: string }): Promise<AuthResult> {
+  async function register(input: { email: string; password: string; nombre: string }): Promise<RegisterResult> {
     const email = normalizarEmail(texto(input.email, 'email'));
     const nombre = texto(input.nombre, 'nombre').trim();
     const password = texto(input.password, 'password');
@@ -63,9 +76,12 @@ export function createAuthService(db: Db, jwtSecret: string) {
     const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
     try {
       const info = db
-        .prepare('INSERT INTO users (email, password_hash, nombre) VALUES (?, ?, ?)')
+        .prepare("INSERT INTO users (email, password_hash, nombre, rol, estado) VALUES (?, ?, ?, 'usuario', 'pendiente')")
         .run(email, passwordHash, nombre);
-      return firmar({ id: Number(info.lastInsertRowid), email, password_hash: passwordHash, nombre });
+      return {
+        user: { id: Number(info.lastInsertRowid), email, nombre, rol: 'usuario', estado: 'pendiente' },
+        mensaje: 'Cuenta creada. Podrás ingresar cuando un administrador la autorice.',
+      };
     } catch (err) {
       if ((err as { code?: string }).code === 'SQLITE_CONSTRAINT_UNIQUE') {
         throw new HttpError(409, 'El email ya está registrado');
@@ -81,11 +97,14 @@ export function createAuthService(db: Db, jwtSecret: string) {
 
     const ok = await bcrypt.compare(password, user?.password_hash ?? DUMMY_HASH);
     if (!user || !ok) throw new HttpError(401, 'Credenciales inválidas');
+    // Solo se informa del estado a quien conoce la contraseña, para no revelar qué correos existen.
+    if (user.estado === 'pendiente') throw new HttpError(403, 'Tu cuenta está pendiente de autorización por un administrador');
+    if (user.estado === 'rechazado') throw new HttpError(403, 'Tu acceso fue denegado por un administrador');
     return firmar(user);
   }
 
   function perfil(id: number): AuthUser {
-    const row = db.prepare('SELECT id, email, nombre FROM users WHERE id = ?').get(id) as AuthUser | undefined;
+    const row = db.prepare('SELECT id, email, nombre, rol, estado FROM users WHERE id = ?').get(id) as AuthUser | undefined;
     if (!row) throw new HttpError(401, 'Usuario inexistente');
     return row;
   }

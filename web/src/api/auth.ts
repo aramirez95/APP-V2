@@ -4,6 +4,13 @@ export interface Usuario {
   id: number;
   email: string;
   nombre: string;
+  rol: 'superadmin' | 'usuario';
+  estado: 'pendiente' | 'aprobado' | 'rechazado';
+}
+
+export interface ResultadoRegistro {
+  user: Usuario;
+  mensaje: string;
 }
 
 export interface Sesion {
@@ -15,4 +22,4 @@ export const login = (email: string, password: string) =>
   request<Sesion>('/auth/login', { method: 'POST', body: { email, password } });
 
 export const register = (nombre: string, email: string, password: string) =>
-  request<Sesion>('/auth/register', { method: 'POST', body: { nombre, email, password } });
+  request<ResultadoRegistro>('/auth/register', { method: 'POST', body: { nombre, email, password } });

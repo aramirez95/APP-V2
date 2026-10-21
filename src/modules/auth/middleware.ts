@@ -1,5 +1,6 @@
 import type { RequestHandler } from 'express';
 import jwt from 'jsonwebtoken';
+import type { Db } from '../../db/connection.js';
 import { HttpError } from '../../shared/http-error.js';
 import type { AuthUser } from './service.js';
 
@@ -8,12 +9,16 @@ declare global {
   namespace Express {
     interface Request {
       /** Usuario autenticado; solo presente tras pasar por requireAuth. */
-      user?: Pick<AuthUser, 'id' | 'email'>;
+      user?: Pick<AuthUser, 'id' | 'email'> & Partial<Pick<AuthUser, 'rol'>>;
     }
   }
 }
 
-export function requireAuth(jwtSecret: string): RequestHandler {
+/**
+ * Valida el JWT. Con `db`, además comprueba en cada petición que el usuario siga existiendo y aprobado,
+ * de modo que rechazar una cuenta corta su acceso aunque conserve un token vigente.
+ */
+export function requireAuth(jwtSecret: string, db?: Db): RequestHandler {
   return (req, _res, next) => {
     const header = req.headers.authorization;
     const match = header?.match(/^Bearer\s+(\S+)$/i);
@@ -32,7 +37,21 @@ export function requireAuth(jwtSecret: string): RequestHandler {
     if (!Number.isInteger(id) || typeof payload.email !== 'string') {
       throw new HttpError(401, 'Token inválido o expirado');
     }
-    req.user = { id, email: payload.email };
+    if (db) {
+      const row = db.prepare('SELECT email, rol, estado FROM users WHERE id = ?').get(id) as
+        | Pick<AuthUser, 'email' | 'rol' | 'estado'>
+        | undefined;
+      if (!row || row.estado !== 'aprobado') throw new HttpError(401, 'Token inválido o expirado');
+      req.user = { id, email: row.email, rol: row.rol };
+    } else {
+      req.user = { id, email: payload.email };
+    }
     next();
   };
 }
+
+/** Debe ir después de requireAuth con `db`. */
+export const requireSuperadmin: RequestHandler = (req, _res, next) => {
+  if (req.user?.rol !== 'superadmin') throw new HttpError(403, 'Requiere permisos de superadministrador');
+  next();
+};

@@ -30,7 +30,7 @@ export function mensajeDeError(err: unknown, modo: 'login' | 'registro'): string
   if (err instanceof ApiError) {
     if (err.status === 401) return 'Email o contraseña incorrectos.';
     if (err.status === 409) return 'Ya existe una cuenta con ese email. Prueba a iniciar sesión.';
-    if (err.status === 400) return err.message;
+    if (err.status === 400 || err.status === 403) return err.message;
     if (err.status >= 500) return 'El servidor tuvo un problema. Inténtalo de nuevo más tarde.';
   }
   return modo === 'login' ? 'No se pudo iniciar sesión.' : 'No se pudo crear la cuenta.';
@@ -38,11 +38,13 @@ export function mensajeDeError(err: unknown, modo: 'login' | 'registro'): string
 
 interface Props {
   modo: 'login' | 'registro';
-  enviar: (v: Valores) => Promise<Sesion>;
+  enviar: (v: Valores) => Promise<Sesion | unknown>;
+  /** Solo en registro: la cuenta queda pendiente de autorización, así que no se inicia sesión. */
+  alRegistrar?: () => void;
   pie: ReactNode;
 }
 
-export function AuthForm({ modo, enviar, pie }: Props) {
+export function AuthForm({ modo, enviar, alRegistrar, pie }: Props) {
   const esRegistro = modo === 'registro';
   const { iniciarSesion } = useAuth();
   const navigate = useNavigate();
@@ -66,8 +68,12 @@ export function AuthForm({ modo, enviar, pie }: Props) {
 
     setEnviando(true);
     try {
-      const sesion = await enviar({ ...valores, email: valores.email.trim(), nombre: valores.nombre.trim() });
-      iniciarSesion(sesion);
+      const resultado = await enviar({ ...valores, email: valores.email.trim(), nombre: valores.nombre.trim() });
+      if (esRegistro) {
+        alRegistrar?.();
+        return;
+      }
+      iniciarSesion(resultado as Sesion);
       const destino = (location.state as { from?: string } | null)?.from ?? '/tablero';
       navigate(destino, { replace: true });
     } catch (err) {

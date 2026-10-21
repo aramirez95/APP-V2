@@ -77,6 +77,14 @@ body {
   border-radius: 8px;
   font-size: 0.925rem;
 }
+.aviso {
+  margin-bottom: 16px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 0.925rem;
+}
 .ayuda { margin: -8px 0 16px; color: var(--muted); font-size: 0.85rem; }
 
 button[type='submit'], button[type='button'] {

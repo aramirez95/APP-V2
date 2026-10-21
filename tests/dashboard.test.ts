@@ -14,8 +14,8 @@ let luis: ReturnType<typeof clienteAutenticado>;
 beforeEach(async () => {
   db = openDb(':memory:');
   app = createApp({ db });
-  ana = clienteAutenticado(app, await registrarUsuario(app, 'ana@example.com'));
-  luis = clienteAutenticado(app, await registrarUsuario(app, 'luis@example.com'));
+  ana = clienteAutenticado(app, await registrarUsuario(app, db, 'ana@example.com'));
+  luis = clienteAutenticado(app, await registrarUsuario(app, db, 'luis@example.com'));
 });
 
 const crear = (c: typeof ana, tipo: string, radicado: string, extra: object = {}) =>

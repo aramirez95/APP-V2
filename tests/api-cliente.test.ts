@@ -19,9 +19,9 @@ let anaToken: string;
 beforeEach(async () => {
   db = openDb(':memory:');
   app = createApp({ db, corsOrigins: ['http://localhost:5173'] });
-  anaToken = await registrarUsuario(app, 'ana@example.com');
+  anaToken = await registrarUsuario(app, db, 'ana@example.com');
   ana = clienteAutenticado(app, anaToken);
-  luis = clienteAutenticado(app, await registrarUsuario(app, 'luis@example.com'));
+  luis = clienteAutenticado(app, await registrarUsuario(app, db, 'luis@example.com'));
 });
 
 type Parser = Parameters<ReturnType<Cliente['get']>['parse']>[0];
@@ -56,7 +56,7 @@ describe('GET /auth/me', () => {
   it('devuelve el usuario del token', async () => {
     const res = await ana.get('/auth/me');
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ user: { id: expect.any(Number), email: 'ana@example.com', nombre: 'Test' } });
+    expect(res.body).toEqual({ user: { id: expect.any(Number), email: 'ana@example.com', nombre: 'Test', rol: 'usuario', estado: 'aprobado' } });
   });
 
   it('401 sin token y 401 si el usuario ya no existe', async () => {
@@ -179,8 +179,9 @@ describe('GET /procesos/exportar', () => {
     expect(wb.worksheets.map((w) => w.name)).toEqual(['CIVIL', 'GARANTIAS Y CONOCIMIENTO', 'TUTELAS']);
 
     // Round-trip: importar en una base nueva produce los mismos datos.
-    const app2 = createApp({ db: openDb(':memory:') });
-    const otro = clienteAutenticado(app2, await registrarUsuario(app2, 'ana@example.com'));
+    const db2 = openDb(':memory:');
+    const app2 = createApp({ db: db2 });
+    const otro = clienteAutenticado(app2, await registrarUsuario(app2, db2, 'ana@example.com'));
     const imp = await otro.post('/procesos/importar').attach('archivo', res.body as Buffer, 'x.xlsx');
     expect(imp.body).toMatchObject({ creados: 3, errores: [] });
 

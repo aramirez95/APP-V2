@@ -3,27 +3,39 @@ import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import type { Express } from 'express';
 import { createApp } from '../src/app.js';
-import { openDb } from '../src/db/connection.js';
+import { openDb, type Db } from '../src/db/connection.js';
 
 const SECRET = 'test-secret';
 const USER = { email: 'Ana@Example.com', password: 'clave-segura-1', nombre: 'Ana' };
 
 let app: Express;
+let db: Db;
 beforeEach(() => {
-  app = createApp({ db: openDb(':memory:'), jwtSecret: SECRET });
+  db = openDb(':memory:');
+  app = createApp({ db, jwtSecret: SECRET });
 });
 
 const register = (body: unknown) => request(app).post('/auth/register').send(body as object);
 const login = (body: unknown) => request(app).post('/auth/login').send(body as object);
 
 describe('POST /auth/register', () => {
-  it('201: devuelve el usuario y un token válido, sin exponer el hash', async () => {
+  it('201: crea la cuenta pendiente, sin token y sin exponer el hash', async () => {
     const res = await register(USER);
     expect(res.status).toBe(201);
-    expect(res.body.user).toEqual({ id: expect.any(Number), email: 'ana@example.com', nombre: 'Ana' });
+    expect(res.body.user).toEqual({
+      id: expect.any(Number),
+      email: 'ana@example.com',
+      nombre: 'Ana',
+      rol: 'usuario',
+      estado: 'pendiente',
+    });
+    expect(res.body).not.toHaveProperty('token');
     expect(JSON.stringify(res.body)).not.toMatch(/hash|clave-segura/);
-    const payload = jwt.verify(res.body.token, SECRET) as jwt.JwtPayload;
-    expect(payload.sub).toBe(String(res.body.user.id));
+  });
+
+  it('no permite elegir rol ni estado al registrarse', async () => {
+    const res = await register({ ...USER, rol: 'superadmin', estado: 'aprobado' });
+    expect(res.body.user).toMatchObject({ rol: 'usuario', estado: 'pendiente' });
   });
 
   it('409: email duplicado, aunque cambien las mayúsculas', async () => {
@@ -60,6 +72,7 @@ describe('POST /auth/register', () => {
 describe('POST /auth/login', () => {
   beforeEach(async () => {
     await register(USER);
+    db.prepare("UPDATE users SET estado = 'aprobado'").run();
   });
 
   it('200: devuelve usuario y token con credenciales correctas', async () => {

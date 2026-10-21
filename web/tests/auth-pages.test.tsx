@@ -66,6 +66,16 @@ describe('login', () => {
     expect(localStorage.getItem('lbs.sesion')).toBeNull();
   });
 
+  it('muestra el mensaje del servidor si la cuenta está pendiente de autorización', async () => {
+    responder(403, { error: 'Tu cuenta está pendiente de autorización por un administrador' });
+    montar('/ingresar');
+    escribir('Email', 'ana@example.com');
+    escribir('Contraseña', 'clave-segura-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Entrar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('pendiente de autorización');
+    expect(localStorage.getItem('lbs.sesion')).toBeNull();
+  });
+
   it('valida en el cliente sin llamar a la API', async () => {
     montar('/ingresar');
     fireEvent.click(screen.getByRole('button', { name: 'Entrar' }));
@@ -85,15 +95,16 @@ describe('login', () => {
 });
 
 describe('registro', () => {
-  it('crea la cuenta, guarda el token y redirige al tablero', async () => {
-    responder(201, SESION);
+  it('crea la cuenta pendiente: muestra el aviso y no inicia sesión', async () => {
+    responder(201, { user: { ...SESION.user, rol: 'usuario', estado: 'pendiente' }, mensaje: 'ok' });
     montar('/registro');
     escribir('Nombre', ' Ana ');
     escribir('Email', 'ana@example.com');
     escribir('Contraseña', 'clave-segura-1');
     fireEvent.click(screen.getByRole('button', { name: 'Crear cuenta' }));
 
-    expect(await screen.findByRole('heading', { name: 'Tablero' })).toBeInTheDocument();
+    expect(await screen.findByRole('status')).toHaveTextContent('pendiente de autorización');
+    expect(localStorage.getItem('lbs.sesion')).toBeNull();
     const [url, init] = llamadasAuth()[0]!;
     expect(url).toMatch(/\/auth\/register$/);
     expect(JSON.parse(init!.body as string)).toEqual({ nombre: 'Ana', email: 'ana@example.com', password: 'clave-segura-1' });

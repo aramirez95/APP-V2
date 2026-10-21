@@ -6,6 +6,8 @@ API REST del gestor de procesos jurídicos. Todas las respuestas son JSON.
 - **Errores:** `{ "error": "mensaje" }` con el código HTTP correspondiente.
 - **Tipos de proceso:** `civil`, `penal`, `tutela`.
 - **CORS:** se permiten los orígenes de la variable de entorno `CORS_ORIGIN` (lista separada por comas; por defecto `http://localhost:5173`). El header `Content-Disposition` está expuesto para las descargas.
+- **JWT_SECRET:** obligatorio en producción (mín. 32 caracteres). Sin él, fuera de producción se usa un secreto aleatorio por proceso.
+- **Límite de intentos:** `/auth/login` y `/auth/register` responden 429 tras `AUTH_RATE_LIMIT_MAX` (20) intentos por IP en `AUTH_RATE_LIMIT_WINDOW_MS` (15 min). Detrás de un proxy, define `TRUST_PROXY` (nº de proxies). Se añaden cabeceras de seguridad con helmet.
 
 | Código | Significado |
 |---|---|
@@ -32,19 +34,25 @@ Público. Responde `200 { "status": "ok" }`.
 ```
 `201`:
 ```json
-{ "user": { "id": 1, "email": "ana@example.com", "nombre": "Ana" }, "token": "<jwt>" }
+{ "user": { "id": 1, "email": "ana@example.com", "nombre": "Ana", "rol": "usuario", "estado": "pendiente" }, "mensaje": "..." }
 ```
-El email se normaliza a minúsculas. La contraseña debe tener al menos 8 caracteres.
+**No devuelve token:** la cuenta queda `pendiente` y no puede ingresar hasta que un superadmin la apruebe. El email se normaliza a minúsculas. La contraseña debe tener al menos 8 caracteres.
 Errores: `400` (email inválido, contraseña corta, campos faltantes), `409` (email ya registrado).
 
 ### `POST /auth/login`
 ```json
 { "email": "ana@example.com", "password": "clave-segura-1" }
 ```
-`200`: misma forma que el registro. Errores: `400` (campos faltantes), `401` (credenciales inválidas; el mensaje es el mismo para email inexistente y password incorrecto).
+`200 { user, token }`. Errores: `400` (campos faltantes), `403` (cuenta pendiente o rechazada; solo se informa si la contraseña es correcta), `401` (credenciales inválidas; el mensaje es el mismo para email inexistente y password incorrecto).
 
 ### `GET /auth/me`
-Requiere token. `200 { "user": { "id", "email", "nombre" } }`. `401` si el token no es válido o el usuario ya no existe. Sirve para recuperar la sesión al recargar la interfaz.
+Requiere token. `200 { "user": { "id", "email", "nombre", "rol", "estado" } }`. `401` si el token no es válido, el usuario ya no existe o su cuenta no está aprobada (se comprueba en cada petición). Sirve para recuperar la sesión al recargar la interfaz.
+
+### Administración de usuarios (solo `superadmin`; `403` para el resto)
+- `GET /admin/usuarios[?estado=pendiente|aprobado|rechazado]` → `{ "items": [{ id, email, nombre, rol, estado, created_at }] }`
+- `POST /admin/usuarios/:id/aprobar` y `POST /admin/usuarios/:id/rechazar` → usuario actualizado. Rechazar corta el acceso de inmediato. No se puede modificar a un superadmin.
+
+El superadmin se crea con `SUPERADMIN_EMAIL=... SUPERADMIN_PASSWORD=... npm run superadmin` (si el email ya existe, lo promueve y restablece la contraseña). Los usuarios anteriores a esta función quedan aprobados.
 
 ---
 

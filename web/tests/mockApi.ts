@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
 
-export const SESION = { user: { id: 1, email: 'ana@example.com', nombre: 'Ana' }, token: 'jwt-123' };
+export const SESION = { user: { id: 1, email: 'ana@example.com', nombre: 'Ana', rol: 'usuario', estado: 'aprobado' }, token: 'jwt-123' };
 
 export interface Llamada {
   url: string;

@@ -7,6 +7,8 @@ export function initSchema(db: Db): void {
       email         TEXT NOT NULL UNIQUE,
       password_hash TEXT NOT NULL,
       nombre        TEXT NOT NULL,
+      rol           TEXT NOT NULL DEFAULT 'usuario' CHECK (rol IN ('superadmin', 'usuario')),
+      estado        TEXT NOT NULL DEFAULT 'pendiente' CHECK (estado IN ('pendiente', 'aprobado', 'rechazado')),
       created_at    TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
@@ -61,6 +63,15 @@ export function initSchema(db: Db): void {
     CREATE INDEX IF NOT EXISTS idx_procesos_tipo_estado ON procesos(tipo, estado);
     CREATE INDEX IF NOT EXISTS idx_partes_identificacion ON partes(identificacion);
   `);
+
+  // Migración para bases anteriores a la autorización de cuentas: los usuarios que ya existían conservan su acceso.
+  const colsUsuarios = db.prepare('PRAGMA table_info(users)').all() as { name: string }[];
+  if (!colsUsuarios.some((c) => c.name === 'rol')) {
+    db.exec("ALTER TABLE users ADD COLUMN rol TEXT NOT NULL DEFAULT 'usuario'");
+  }
+  if (!colsUsuarios.some((c) => c.name === 'estado')) {
+    db.exec("ALTER TABLE users ADD COLUMN estado TEXT NOT NULL DEFAULT 'aprobado'");
+  }
 
   // Migración para bases creadas antes de que existiera el propietario.
   const columnas = db.prepare('PRAGMA table_info(procesos)').all() as { name: string }[];

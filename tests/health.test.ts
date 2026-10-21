@@ -10,3 +10,19 @@ describe('GET /health', () => {
     expect(res.body).toEqual({ status: 'ok' });
   });
 });
+
+describe('endurecimiento HTTP', () => {
+  it('envía cabeceras de seguridad de helmet', async () => {
+    const app = createApp({ db: openDb(':memory:') });
+    const res = await request(app).get('/health');
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+    expect(res.headers['x-powered-by']).toBeUndefined();
+  });
+
+  it('limita los intentos de login con 429', async () => {
+    const app = createApp({ db: openDb(':memory:'), authRateLimitMax: 3 });
+    const intento = () => request(app).post('/auth/login').send({ email: 'a@b.co', password: 'x' });
+    for (let i = 0; i < 3; i++) expect((await intento()).status).toBe(401);
+    expect((await intento()).status).toBe(429);
+  });
+});

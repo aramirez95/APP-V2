@@ -21,7 +21,7 @@ let api: ReturnType<typeof clienteAutenticado>;
 beforeEach(async () => {
   db = openDb(':memory:');
   app = createApp({ db });
-  api = clienteAutenticado(app, await registrarUsuario(app, 'ana@example.com'));
+  api = clienteAutenticado(app, await registrarUsuario(app, db, 'ana@example.com'));
 });
 
 describe('tablas de SQLite', () => {

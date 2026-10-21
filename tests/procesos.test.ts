@@ -72,7 +72,7 @@ let api: ReturnType<typeof clienteAutenticado>;
 beforeEach(async () => {
   db = openDb(':memory:');
   app = createApp({ db });
-  api = clienteAutenticado(app, await registrarUsuario(app, 'ana@example.com'));
+  api = clienteAutenticado(app, await registrarUsuario(app, db, 'ana@example.com'));
 });
 
 const importar = (buf: Buffer, modo?: string) =>
@@ -237,7 +237,7 @@ describe('autenticación y propiedad', () => {
   let otro: ReturnType<typeof clienteAutenticado>;
   let otroId: number;
   beforeEach(async () => {
-    otro = clienteAutenticado(app, await registrarUsuario(app, 'luis@example.com'));
+    otro = clienteAutenticado(app, await registrarUsuario(app, db, 'luis@example.com'));
     otroId = (db.prepare("SELECT id FROM users WHERE email = 'luis@example.com'").get() as { id: number }).id;
   });
   const miId = () => (db.prepare("SELECT id FROM users WHERE email = 'ana@example.com'").get() as { id: number }).id;

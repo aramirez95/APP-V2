@@ -1,10 +1,13 @@
 import cors from 'cors';
+import rateLimit from 'express-rate-limit';
+import helmet from 'helmet';
 import multer from 'multer';
 import express, { type ErrorRequestHandler, type Express } from 'express';
 import { config } from './config/env.js';
 import type { Db } from './db/connection.js';
 import { initSchema } from './db/schema.js';
-import { requireAuth } from './modules/auth/middleware.js';
+import { adminRouter } from './modules/admin/routes.js';
+import { requireAuth, requireSuperadmin } from './modules/auth/middleware.js';
 import { authRouter } from './modules/auth/routes.js';
 import { createAuthService } from './modules/auth/service.js';
 import { dashboardRouter } from './modules/dashboard/routes.js';
@@ -16,12 +19,23 @@ export interface AppOptions {
   db: Db;
   jwtSecret?: string;
   corsOrigins?: string[];
+  /** Intentos máximos por ventana en /auth/login y /auth/register; 0 desactiva el límite. */
+  authRateLimitMax?: number;
+  authRateLimitWindowMs?: number;
 }
 
-export function createApp({ db, jwtSecret = config.jwtSecret, corsOrigins = config.corsOrigins }: AppOptions): Express {
+export function createApp({
+  db,
+  jwtSecret = config.jwtSecret,
+  corsOrigins = config.corsOrigins,
+  authRateLimitMax = config.authRateLimitMax,
+  authRateLimitWindowMs = config.authRateLimitWindowMs,
+}: AppOptions): Express {
   initSchema(db);
 
   const app = express();
+  if (config.trustProxy > 0) app.set('trust proxy', config.trustProxy);
+  app.use(helmet());
   app.use(cors({ origin: corsOrigins, exposedHeaders: ['Content-Disposition'] }));
   app.use(express.json());
 
@@ -29,10 +43,23 @@ export function createApp({ db, jwtSecret = config.jwtSecret, corsOrigins = conf
     res.json({ status: 'ok' });
   });
 
-  app.use('/auth', authRouter(createAuthService(db, jwtSecret), jwtSecret));
-  app.use('/dashboard', requireAuth(jwtSecret), dashboardRouter(db));
-  app.use('/catalogos', requireAuth(jwtSecret), catalogosRouter(db));
-  app.use('/procesos', requireAuth(jwtSecret), procesosRouter(db));
+  if (authRateLimitMax > 0) {
+    const limitador = rateLimit({
+      windowMs: authRateLimitWindowMs,
+      limit: authRateLimitMax,
+      standardHeaders: 'draft-7',
+      legacyHeaders: false,
+      handler: (_req, res) => {
+        res.status(429).json({ error: 'Demasiados intentos; inténtalo de nuevo más tarde' });
+      },
+    });
+    app.use(['/auth/login', '/auth/register'], limitador);
+  }
+  app.use('/auth', authRouter(createAuthService(db, jwtSecret), jwtSecret, db));
+  app.use('/admin', requireAuth(jwtSecret, db), requireSuperadmin, adminRouter(db));
+  app.use('/dashboard', requireAuth(jwtSecret, db), dashboardRouter(db));
+  app.use('/catalogos', requireAuth(jwtSecret, db), catalogosRouter(db));
+  app.use('/procesos', requireAuth(jwtSecret, db), procesosRouter(db));
 
   const onError: ErrorRequestHandler = (err, _req, res, _next) => {
     if (err instanceof HttpError) {
