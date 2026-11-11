@@ -152,6 +152,14 @@ Descarga un `.xlsx` con las hojas `CIVIL`, `GARANTIAS Y CONOCIMIENTO` y `TUTELAS
 ### `GET /procesos/:tipo/:radicado`
 Un proceso. `404` si no existe. El radicado va codificado en la URL (`2587540890012005%2000025`).
 
+### `GET /procesos/:tipo/:radicado/informe-secretarial`
+Descarga el informe secretarial en Word (`.docx`) con la fecha del día, el radicado y el cuerpo redactado según el tipo y las partes del proceso. Cualquier usuario autenticado puede generarlo. La plantilla editable está en `templates/informe-secretarial.docx` (marcadores `{{fecha}}`, `{{radicado}}`, `{{cuerpo}}`). `404` si no existe.
+
+### `POST /procesos/civil/:radicado/oficio`
+Solo procesos civiles. Genera y descarga un oficio en Word (`.docx`) a partir de `templates/oficio-civil.docx` (marcadores `{{fecha}}`, `{{oficio}}`, `{{radicado}}`, `{{clase}}`, `{{demandantes}}`, `{{demandados}}`, `{{asunto}}`, `{{contenido}}`). Los datos del proceso (radicado, clase, partes con su documento) se rellenan solos.
+Cuerpo: `asunto` (obligatorio, máx. 300), `contenido` (obligatorio, máx. 10 000; los saltos de línea se respetan y una línea en blanco separa párrafos) y `numero` (opcional, número de oficio, máx. 30).
+Errores: `400` (campos faltantes o demasiado largos), `404` (proceso inexistente).
+
 ### `POST /procesos/:tipo`
 Crea un proceso. Cuerpo: `radicado` (obligatorio) y, opcionalmente, `estado`, `jurisdiccion`, `clasificacion`, `subclasificacion`, `observaciones`, `detalle`, `partes`.
 `201` con el proceso creado. Errores: `400` (datos o rol inválido), `409` (radicado existente).

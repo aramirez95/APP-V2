@@ -49,3 +49,40 @@ export async function request<T>(
   }
   return data as T;
 }
+
+/** Descarga un archivo (p. ej. un .docx) y lo entrega al navegador con el nombre indicado. */
+export async function descargar(
+  path: string,
+  token: string,
+  nombre: string,
+  init: { method?: string; body?: unknown } = {},
+): Promise<void> {
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+  if (init.body !== undefined) headers['Content-Type'] = 'application/json';
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, {
+      method: init.method ?? 'GET',
+      headers,
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    });
+  } catch {
+    throw new NetworkError();
+  }
+  if (!res.ok) {
+    const data: unknown = await res.json().catch(() => null);
+    const mensaje =
+      typeof data === 'object' && data !== null && 'error' in data && typeof data.error === 'string'
+        ? data.error
+        : `Error ${res.status}`;
+    throw new ApiError(res.status, mensaje);
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = nombre;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}

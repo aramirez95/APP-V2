@@ -268,6 +268,84 @@ describe('modificación', () => {
   });
 });
 
+describe('informe secretarial', () => {
+  it('descarga el .docx del proceso desde el listado, también si es de otro usuario', async () => {
+    URL.createObjectURL = () => 'blob:informe';
+    URL.revokeObjectURL = () => {};
+    const { llamadas } = instalarApi((l) =>
+      l.metodo === 'GET' && ruta(l) === '/procesos/civil'
+        ? { status: 200, body: { tipo: 'civil', total: 1, items: [procesoEjemplo('2587 0001', { user_id: 99 })], limit: 20, offset: 0 } }
+        : undefined,
+    );
+    montar('/tablero');
+    fireEvent.click(await screen.findByRole('button', { name: 'Informe secretarial 2587 0001' }));
+    await waitFor(() =>
+      expect(llamadas.some((l) => ruta(l) === '/procesos/civil/2587%200001/informe-secretarial')).toBe(true),
+    );
+  });
+
+  it('muestra el error si la generación falla', async () => {
+    instalarApi(
+      (l) => (ruta(l).endsWith('/informe-secretarial') ? { status: 404, body: { error: 'Proceso no encontrado' } } : undefined),
+      (l) =>
+        l.metodo === 'GET' && ruta(l) === '/procesos/civil'
+          ? { status: 200, body: { tipo: 'civil', total: 1, items: [procesoEjemplo('2587 0001')], limit: 20, offset: 0 } }
+          : undefined,
+    );
+    montar('/tablero');
+    fireEvent.click(await screen.findByRole('button', { name: 'Informe secretarial 2587 0001' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo generar el informe de 2587 0001');
+  });
+});
+
+describe('oficio', () => {
+  const lista: Handler = (l) =>
+    l.metodo === 'GET' && ruta(l) === '/procesos/civil'
+      ? { status: 200, body: { tipo: 'civil', total: 1, items: [procesoEjemplo('2587 0001')], limit: 20, offset: 0 } }
+      : undefined;
+
+  it('pide asunto y contenido y no genera nada hasta tenerlos', async () => {
+    URL.createObjectURL = () => 'blob:oficio';
+    URL.revokeObjectURL = () => {};
+    const { llamadas } = instalarApi((l) => (ruta(l).endsWith('/oficio') ? { status: 200, body: {} } : undefined), lista);
+    montar('/tablero');
+    fireEvent.click(await screen.findByRole('button', { name: 'Oficio 2587 0001' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Generar y descargar' }));
+    expect(screen.getByText('El asunto es obligatorio.')).toBeInTheDocument();
+    expect(screen.getByText('El contenido es obligatorio.')).toBeInTheDocument();
+    expect(escrituras(llamadas)).toHaveLength(0);
+
+    escribir('Número de oficio (opcional)', '0019');
+    escribir('Asunto', 'Comunica terminación proceso por pago total');
+    escribir('Contenido', 'Primer párrafo.\n\nSegundo párrafo.');
+    fireEvent.click(screen.getByRole('button', { name: 'Generar y descargar' }));
+    await waitFor(() => expect(escrituras(llamadas)).toHaveLength(1));
+    const llamada = escrituras(llamadas)[0]!;
+    expect(llamada.metodo).toBe('POST');
+    expect(ruta(llamada)).toBe('/procesos/civil/2587%200001/oficio');
+    expect(llamada.body).toEqual({
+      numero: '0019',
+      asunto: 'Comunica terminación proceso por pago total',
+      contenido: 'Primer párrafo.\n\nSegundo párrafo.',
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('muestra el error del servidor y conserva lo escrito', async () => {
+    instalarApi(
+      (l) => (ruta(l).endsWith('/oficio') ? { status: 404, body: { error: 'Proceso no encontrado' } } : undefined),
+      lista,
+    );
+    montar('/tablero');
+    fireEvent.click(await screen.findByRole('button', { name: 'Oficio 2587 0001' }));
+    escribir('Asunto', 'A');
+    escribir('Contenido', 'B');
+    fireEvent.click(screen.getByRole('button', { name: 'Generar y descargar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo generar el oficio');
+    expect(screen.getByLabelText('Contenido')).toHaveValue('B');
+  });
+});
+
 describe('eliminación', () => {
   const listado = (items: unknown[]): Handler => (l) =>
     l.metodo === 'GET' && ruta(l) === '/procesos/civil'

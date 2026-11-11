@@ -42,7 +42,7 @@ export function instalarApi(...handlers: Handler[]) {
     };
     llamadas.push(llamada);
     const r = handlers.map((h) => h(llamada)).find((x) => x !== undefined) ?? porDefecto(llamada);
-    return { ok: r.status >= 200 && r.status < 300, status: r.status, json: async () => r.body };
+    return { ok: r.status >= 200 && r.status < 300, status: r.status, json: async () => r.body, blob: async () => new Blob(['docx']) };
   });
   vi.stubGlobal('fetch', fetchMock);
   return { llamadas, fetchMock };

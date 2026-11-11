@@ -3,6 +3,8 @@ import multer from 'multer';
 import type { Db } from '../../db/connection.js';
 import { HttpError } from '../../shared/http-error.js';
 import { generarExcel, leerExcel } from './excel.js';
+import { generarInformeSecretarial } from './informe.js';
+import { generarOficioCivil } from './oficio.js';
 import {
   eliminarProceso,
   exigirPropietario,
@@ -16,7 +18,7 @@ import {
   type Paginacion,
 } from './service.js';
 import { TIPOS, isTipo, normalizarRadicado, type Proceso, type Tipo } from './types.js';
-import { parseProcesoBody, parseRadicados } from './validation.js';
+import { parseOficioBody, parseProcesoBody, parseRadicados } from './validation.js';
 
 const MODOS: readonly ModoImportacion[] = ['upsert', 'sync', 'eliminar'];
 const LIMITE_POR_DEFECTO = 50;
@@ -147,6 +149,33 @@ export function procesosRouter(db: Db): Router {
     const proceso = obtenerProceso(db, tipoDe(req), radicadoDe(req));
     if (!proceso) throw new HttpError(404, 'Proceso no encontrado');
     res.json(proceso);
+  });
+
+  // Informe secretarial en Word, rellenado con los datos del proceso.
+  router.get('/:tipo/:radicado/informe-secretarial', async (req, res) => {
+    const proceso = obtenerProceso(db, tipoDe(req), radicadoDe(req));
+    if (!proceso) throw new HttpError(404, 'Proceso no encontrado');
+    const buffer = await generarInformeSecretarial(proceso);
+    const nombre = `informe-secretarial-${proceso.radicado.replace(/[^\w-]+/g, '_')}.docx`;
+    res
+      .status(200)
+      .type('application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+      .set('Content-Disposition', `attachment; filename="${nombre}"`)
+      .send(buffer);
+  });
+
+  // Oficio en Word de un proceso civil; el usuario aporta número, asunto y contenido.
+  router.post('/civil/:radicado/oficio', async (req, res) => {
+    const proceso = obtenerProceso(db, 'civil', radicadoDe(req));
+    if (!proceso) throw new HttpError(404, 'Proceso no encontrado');
+    const datos = parseOficioBody(req.body);
+    const buffer = await generarOficioCivil(proceso, datos);
+    const nombre = `oficio-${(datos.numero || 'sin-numero').replace(/[^\w-]+/g, '_')}-${proceso.radicado.replace(/[^\w-]+/g, '_')}.docx`;
+    res
+      .status(200)
+      .type('application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+      .set('Content-Disposition', `attachment; filename="${nombre}"`)
+      .send(buffer);
   });
 
   router.post('/:tipo', (req, res) => {

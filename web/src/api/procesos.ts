@@ -1,4 +1,4 @@
-import { request } from './client';
+import { descargar, request } from './client';
 import type { Filtros, ListaProcesos, ModoImportacion, Proceso, ResultadoImportacion } from './types';
 import type { Tipo } from '../lib/tipos';
 
@@ -41,3 +41,20 @@ export const actualizarProceso = (token: string, tipo: Tipo, radicado: string, b
 
 export const eliminarProceso = (token: string, tipo: Tipo, radicado: string) =>
   request<null>(ruta(tipo, radicado), { method: 'DELETE', token });
+
+/** Descarga el informe secretarial (.docx) del proceso. */
+export const descargarInformeSecretarial = (token: string, tipo: Tipo, radicado: string) =>
+  descargar(`${ruta(tipo, radicado)}/informe-secretarial`, token, `informe-secretarial-${radicado.replace(/[^\w-]+/g, '_')}.docx`);
+
+export interface DatosOficio {
+  numero: string;
+  asunto: string;
+  contenido: string;
+}
+
+/** Genera y descarga el oficio (.docx) de un proceso civil con el asunto y el contenido indicados. */
+export const descargarOficio = (token: string, radicado: string, datos: DatosOficio) =>
+  descargar(`${ruta('civil', radicado)}/oficio`, token, `oficio-${radicado.replace(/[^\w-]+/g, '_')}.docx`, {
+    method: 'POST',
+    body: datos,
+  });

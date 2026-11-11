@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { eliminarProceso, listarProcesos } from '../api/procesos';
+import { descargarInformeSecretarial, eliminarProceso, listarProcesos } from '../api/procesos';
 import { ApiError } from '../api/client';
 import type { Filtros, Parte, Proceso } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
+import { OficioPanel } from './OficioPanel';
 import { useApi } from '../hooks/useApi';
 import { mensajeDeCarga } from '../lib/errores';
 import { DESCRIPCION_TIPO, ETIQUETA_TIPO, type Tipo } from '../lib/tipos';
@@ -34,6 +35,8 @@ export function TipoSeccion({ tipo, filtros, recarga }: Props) {
   const [pagina, setPagina] = useState(0);
   const [confirmando, setConfirmando] = useState<number | null>(null);
   const [errorEliminar, setErrorEliminar] = useState<string | null>(null);
+  const [generando, setGenerando] = useState<number | null>(null);
+  const [oficioDe, setOficioDe] = useState<Proceso | null>(null);
   const { data, error, cargando, recargar } = useApi(
     (token, signal) => listarProcesos(token, tipo, filtros, { limit: POR_PAGINA, offset: pagina * POR_PAGINA }, signal),
     [tipo, filtros, pagina, recarga],
@@ -56,6 +59,18 @@ export function TipoSeccion({ tipo, filtros, recarga }: Props) {
           ? `No puedes eliminar el proceso ${p.radicado}: pertenece a otro usuario.`
           : `No se pudo eliminar el proceso ${p.radicado}.`,
       );
+    }
+  }
+
+  async function generarInforme(p: Proceso) {
+    setErrorEliminar(null);
+    setGenerando(p.id);
+    try {
+      await descargarInformeSecretarial(token!, tipo, p.radicado);
+    } catch (err) {
+      setErrorEliminar(`No se pudo generar el informe de ${p.radicado}: ${mensajeDeCarga(err as Error)}`);
+    } finally {
+      setGenerando(null);
     }
   }
 
@@ -90,6 +105,7 @@ export function TipoSeccion({ tipo, filtros, recarga }: Props) {
               {errorEliminar}
             </div>
           )}
+          {oficioDe && <OficioPanel key={oficioDe.id} token={token!} proceso={oficioDe} onCerrar={() => setOficioDe(null)} />}
           <div className="tabla-scroll" aria-busy={cargando}>
             <table>
               <thead>
@@ -113,6 +129,27 @@ export function TipoSeccion({ tipo, filtros, recarga }: Props) {
                     <td>{resumenPartes(p.partes)}</td>
                     <td>{fecha(p.updated_at)}</td>
                     <td className="celda-acciones">
+                      <button
+                        type="button"
+                        className="btn-secundario"
+                        aria-label={`Informe secretarial ${p.radicado}`}
+                        disabled={generando === p.id}
+                        onClick={() => generarInforme(p)}
+                      >
+                        {generando === p.id ? 'Generando…' : 'Informe'}
+                      </button>{' '}
+                      {tipo === 'civil' && (
+                        <>
+                          <button
+                            type="button"
+                            className="btn-secundario"
+                            aria-label={`Oficio ${p.radicado}`}
+                            onClick={() => setOficioDe(p)}
+                          >
+                            Oficio
+                          </button>{' '}
+                        </>
+                      )}
                       {!puedeEditar(p) ? (
                         <span className="muted">Solo lectura</span>
                       ) : confirmando === p.id ? (
