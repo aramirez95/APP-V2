@@ -57,8 +57,8 @@ export interface ProcesoInput {
 
 export interface Proceso extends ProcesoInput {
   id: number;
-  /** Usuario que creó el registro (null en registros anteriores a la autenticación). */
-  user_id: number | null;
+  /** Usuario (uuid de Supabase Auth) que creó el registro; null en registros anteriores a la autenticación. */
+  user_id: string | null;
   created_at: string;
   updated_at: string;
 }

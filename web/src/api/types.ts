@@ -20,7 +20,8 @@ export interface Proceso {
   clasificacion: string | null;
   subclasificacion: string | null;
   observaciones: string | null;
-  user_id: number | null;
+  /** uuid del dueño en Supabase Auth; null en procesos anteriores a la autenticación. */
+  user_id: string | null;
   detalle: Record<string, string | null>;
   partes: Parte[];
   created_at: string;

@@ -1,31 +1,30 @@
-import { randomBytes } from 'node:crypto';
-
 const enProduccion = process.env.NODE_ENV === 'production';
-const enTest = process.env.NODE_ENV === 'test';
 
-let jwtSecret = process.env.JWT_SECRET;
-if (jwtSecret !== undefined && jwtSecret.length < 32) {
-  throw new Error('JWT_SECRET debe tener al menos 32 caracteres');
+const supabaseUrl = process.env.SUPABASE_URL || undefined;
+const supabaseAnonKey = process.env.SUPABASE_ANON_KEY || undefined;
+if (enProduccion && (!supabaseUrl || !supabaseAnonKey)) {
+  throw new Error('SUPABASE_URL y SUPABASE_ANON_KEY son obligatorias en producción');
 }
-if (!jwtSecret) {
-  if (enProduccion) throw new Error('JWT_SECRET es obligatorio en producción');
-  // Nunca hay un secreto conocido: sin JWT_SECRET se usa uno aleatorio por proceso (las sesiones no sobreviven a un reinicio).
-  jwtSecret = randomBytes(32).toString('hex');
-  if (!enTest) console.warn('JWT_SECRET no definido: se usa un secreto aleatorio temporal.');
+
+const ssl = process.env.DATABASE_SSL;
+if (ssl !== undefined && !['disable', 'require', 'verify'].includes(ssl)) {
+  throw new Error('DATABASE_SSL debe ser disable, require o verify');
 }
 
 export const config = {
   port: Number(process.env.PORT ?? 3000),
-  dbPath: process.env.DB_PATH ?? 'data/lbs.db',
+  /** Proyecto de Supabase (Project Settings → API). La clave es la pública (anon o publishable). */
+  supabaseUrl,
+  supabaseAnonKey,
   // Orígenes permitidos para CORS (separados por coma). Por defecto, el servidor de desarrollo de Vite.
   corsOrigins: (process.env.CORS_ORIGIN ?? 'http://localhost:5173')
     .split(',')
     .map((o) => o.trim())
     .filter(Boolean),
-  jwtSecret,
-  // Intentos máximos por IP y ventana en /auth/login y /auth/register (0 = sin límite; desactivado en tests).
-  authRateLimitMax: Number(process.env.AUTH_RATE_LIMIT_MAX ?? (enTest ? 0 : 20)),
-  authRateLimitWindowMs: Number(process.env.AUTH_RATE_LIMIT_WINDOW_MS ?? 15 * 60 * 1000),
-  // Cantidad de proxies de confianza delante de la API (para que el límite use la IP real del cliente).
-  trustProxy: Number(process.env.TRUST_PROXY ?? 0),
+  /** Carpeta del frontend compilado que la API sirve como estáticos (si existe). */
+  webDist: process.env.WEB_DIST ?? 'web/dist',
+  // Solo para los scripts de administración (esquema, migración, respaldos, superadmin); la API no la usa.
+  databaseUrl: process.env.DATABASE_URL || undefined,
+  databaseSsl: ssl as 'disable' | 'require' | 'verify' | undefined,
+  databaseSslCa: process.env.DATABASE_SSL_CA,
 };

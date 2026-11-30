@@ -3,35 +3,47 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { App } from '../src/App';
 import { AuthProvider } from '../src/auth/AuthContext';
-import { SESION, instalarApi, procesoEjemplo, type Handler, type Llamada } from './mockApi';
+import { args, conSesion, errorPg, esRpc, instalarApi, procesoEjemplo, type Handler, type Llamada } from './mockApi';
 
-function montar(ruta: string) {
-  return render(
+/** Monta la app y espera a que termine de recuperar la sesión guardada. */
+async function montar(ruta: string) {
+  render(
     <MemoryRouter initialEntries={[ruta]}>
       <AuthProvider>
         <App />
       </AuthProvider>
     </MemoryRouter>,
   );
+  await waitFor(() => expect(screen.queryByText('Cargando…')).not.toBeInTheDocument());
 }
 
 const ruta = (l: Llamada) => new URL(l.url).pathname;
 const escribir = (nombre: string | RegExp, valor: string) =>
   fireEvent.change(screen.getByLabelText(nombre), { target: { value: valor } });
-const escrituras = (llamadas: Llamada[]) => llamadas.filter((l) => l.metodo !== 'GET');
+/** Escrituras: guardar/eliminar en Supabase y peticiones POST a la API Express (oficio, importar). */
+const escrituras = (llamadas: Llamada[]) =>
+  llamadas.filter((l) => l.rpc === 'guardar_proceso' || l.rpc === 'eliminar_procesos' || (l.api && l.metodo !== 'GET'));
+const OTRO = '22222222-2222-4222-8222-222222222222';
 
-/** Responde a las escrituras de /procesos y devuelve el cuerpo recibido. */
-const responder = (metodo: string, status: number, body: unknown): Handler => (l) =>
-  l.metodo === metodo && ruta(l).startsWith('/procesos/') ? { status, body } : undefined;
+/** Responde a guardar_proceso: 'crear' sin p_radicado, 'actualizar' con él. */
+const responder = (accion: 'crear' | 'actualizar', status: number, body: unknown): Handler => (l) =>
+  esRpc(l, 'guardar_proceso') && (accion === 'actualizar') === (args(l).p_radicado !== undefined)
+    ? status < 300
+      ? { status, body }
+      : errorPg(status, (body as { error: string }).error)
+    : undefined;
+/** Responde a buscar_procesos de un tipo. */
+const lista = (tipo: string, items: unknown[]): Handler => (l) =>
+  esRpc(l, 'buscar_procesos') && args(l).p_tipo === tipo ? { status: 200, body: { total: items.length, items } } : undefined;
 
 beforeEach(() => {
-  localStorage.setItem('lbs.sesion', JSON.stringify(SESION));
+  conSesion();
 });
 
 describe('creación: solo desde los botones del tablero', () => {
   it('cada tipo tiene su botón "Nuevo …" y ninguna otra vía de creación en el listado', async () => {
     instalarApi();
-    montar('/tablero');
+    await montar('/tablero');
     await screen.findByRole('heading', { name: 'Tablero' });
     for (const [tipo, nombre] of [['civil', /Nuevo civil/], ['penal', /Nuevo penal/], ['tutela', /Nuevo tutelas/]] as const) {
       const botones = screen.getAllByRole('link', { name: nombre });
@@ -42,14 +54,30 @@ describe('creación: solo desde los botones del tablero', () => {
 
   it('el botón abre el formulario del tipo', async () => {
     instalarApi();
-    montar('/tablero');
+    await montar('/tablero');
     fireEvent.click((await screen.findAllByRole('link', { name: /Nuevo civil/ }))[0]!);
     expect(await screen.findByRole('heading', { name: 'Nuevo registro civil' })).toBeInTheDocument();
   });
 
+  it('el menú lateral pasa de un formulario a otro sin quedarse en blanco', async () => {
+    instalarApi();
+    await montar('/registros/civil/nuevo');
+    await screen.findByRole('heading', { name: 'Nuevo registro civil' });
+    const menu = screen.getByRole('navigation', { name: 'Principal' });
+    for (const [nombre, titulo] of [
+      [/Nuevo penal/, 'Nuevo registro penal'],
+      [/Nuevo tutelas/, 'Nuevo registro tutelas'],
+      [/Nuevo civil/, 'Nuevo registro civil'],
+    ] as const) {
+      fireEvent.click(within(menu).getByRole('link', { name: nombre }));
+      expect(await screen.findByRole('heading', { name: titulo })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Crear registro' })).toBeInTheDocument();
+    }
+  });
+
   it('una ruta de tipo desconocido vuelve al tablero', async () => {
     instalarApi();
-    montar('/registros/otro/nuevo');
+    await montar('/registros/otro/nuevo');
     expect(await screen.findByRole('heading', { name: 'Tablero' })).toBeInTheDocument();
   });
 });
@@ -57,7 +85,7 @@ describe('creación: solo desde los botones del tablero', () => {
 describe('formulario de creación: campos de la plantilla', () => {
   it('civil: 6 campos de detalle y 3 demandantes + 3 demandados', async () => {
     instalarApi();
-    montar('/registros/civil/nuevo');
+    await montar('/registros/civil/nuevo');
     await screen.findByRole('heading', { name: 'Nuevo registro civil' });
     for (const e of [
       'Radicado', 'Estado', 'Jurisdicción', 'Clasificación', 'Subclasificación',
@@ -75,7 +103,7 @@ describe('formulario de creación: campos de la plantilla', () => {
 
   it('penal: detalle propio, partes y tarjeta profesional solo en los apoderados', async () => {
     instalarApi();
-    montar('/registros/penal/nuevo');
+    await montar('/registros/penal/nuevo');
     await screen.findByRole('heading', { name: 'Nuevo registro penal' });
     for (const e of ['Radicado de la noticia criminal', 'Delito', 'Denunciado', 'Actas pendientes (sí / no)', 'Audiencia pendiente de programar']) {
       expect(screen.getByLabelText(e)).toBeInTheDocument();
@@ -90,7 +118,7 @@ describe('formulario de creación: campos de la plantilla', () => {
 
   it('tutela: accionante y accionado, sin campos de detalle', async () => {
     instalarApi();
-    montar('/registros/tutela/nuevo');
+    await montar('/registros/tutela/nuevo');
     await screen.findByRole('heading', { name: 'Nuevo registro tutelas' });
     expect(screen.getByLabelText('Subclasificación / derechos')).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Accionante' })).toBeInTheDocument();
@@ -101,8 +129,8 @@ describe('formulario de creación: campos de la plantilla', () => {
 
 describe('creación de un registro', () => {
   it('envía POST con el token, los campos escritos y solo las partes con datos', async () => {
-    const { llamadas } = instalarApi(responder('POST', 201, procesoEjemplo('2587 0001')));
-    montar('/registros/civil/nuevo');
+    const { llamadas } = instalarApi(responder('crear', 201, procesoEjemplo('2587 0001')));
+    await montar('/registros/civil/nuevo');
     await screen.findByRole('heading', { name: 'Nuevo registro civil' });
 
     escribir('Radicado', ' 2587 0001 ');
@@ -118,9 +146,10 @@ describe('creación de un registro', () => {
     await screen.findByRole('heading', { name: 'Tablero' });
     const [post, ...otras] = escrituras(llamadas);
     expect(otras).toHaveLength(0);
-    expect(post).toMatchObject({ metodo: 'POST', headers: { Authorization: 'Bearer jwt-123' } });
-    expect(ruta(post!)).toBe('/procesos/civil');
-    expect(post!.body).toMatchObject({
+    expect(post).toMatchObject({ rpc: 'guardar_proceso', headers: { authorization: 'Bearer jwt-123' } });
+    expect(args(post!)).not.toHaveProperty('p_radicado');
+    expect(args(post!).p_tipo).toBe('civil');
+    expect(args(post!).p_proceso).toMatchObject({
       radicado: '2587 0001',
       estado: 'Secretaria',
       detalle: { auto_seguir_adelante: 'Si', al_despacho: '' },
@@ -129,12 +158,12 @@ describe('creación de un registro', () => {
         { rol: 'demandado', orden: 2, identificacion: '21114102' },
       ],
     });
-    expect((post!.body as { partes: unknown[] }).partes).toHaveLength(2);
+    expect((args(post!).p_proceso as { partes: unknown[] }).partes).toHaveLength(2);
   });
 
   it('penal: envía el detalle y la tarjeta profesional del apoderado', async () => {
-    const { llamadas } = instalarApi(responder('POST', 201, procesoEjemplo('P1', { tipo: 'penal' })));
-    montar('/registros/penal/nuevo');
+    const { llamadas } = instalarApi(responder('crear', 201, procesoEjemplo('P1', { tipo: 'penal' })));
+    await montar('/registros/penal/nuevo');
     await screen.findByRole('heading', { name: 'Nuevo registro penal' });
     escribir('Radicado', 'P1');
     escribir('Delito', 'Fraude');
@@ -145,29 +174,29 @@ describe('creación de un registro', () => {
 
     await screen.findByRole('heading', { name: 'Tablero' });
     const post = escrituras(llamadas)[0]!;
-    expect(ruta(post)).toBe('/procesos/penal');
-    expect(post.body).toMatchObject({
+    expect(args(post).p_tipo).toBe('penal');
+    expect(args(post).p_proceso).toMatchObject({
       detalle: { delito: 'Fraude', radicado_noticia: '25 875 60 00698' },
       partes: [{ rol: 'apoderado_procesado', orden: 1, tarjeta_profesional: 'TP-123' }],
     });
   });
 
   it('tutela: se crea sin campos de detalle', async () => {
-    const { llamadas } = instalarApi(responder('POST', 201, procesoEjemplo('T1', { tipo: 'tutela' })));
-    montar('/registros/tutela/nuevo');
+    const { llamadas } = instalarApi(responder('crear', 201, procesoEjemplo('T1', { tipo: 'tutela' })));
+    await montar('/registros/tutela/nuevo');
     await screen.findByRole('heading', { name: 'Nuevo registro tutelas' });
     escribir('Radicado', 'T1');
     escribir('Subclasificación / derechos', 'Petición');
     fireEvent.click(screen.getByRole('button', { name: 'Crear registro' }));
     await screen.findByRole('heading', { name: 'Tablero' });
     const post = escrituras(llamadas)[0]!;
-    expect(ruta(post)).toBe('/procesos/tutela');
-    expect(post.body).toMatchObject({ radicado: 'T1', subclasificacion: 'Petición', detalle: {}, partes: [] });
+    expect(args(post).p_tipo).toBe('tutela');
+    expect(args(post).p_proceso).toMatchObject({ radicado: 'T1', subclasificacion: 'Petición', detalle: {}, partes: [] });
   });
 
   it('exige el radicado y valida el email sin llamar a la API', async () => {
     const { llamadas } = instalarApi();
-    montar('/registros/tutela/nuevo');
+    await montar('/registros/tutela/nuevo');
     await screen.findByRole('heading', { name: 'Nuevo registro tutelas' });
     const ante = screen.getByRole('group', { name: 'Accionante' });
     fireEvent.change(within(ante).getByLabelText(/Email/), { target: { value: 'no-es-email' } });
@@ -178,8 +207,8 @@ describe('creación de un registro', () => {
   });
 
   it('muestra el error 409 si el radicado ya existe y permanece en el formulario', async () => {
-    instalarApi(responder('POST', 409, { error: 'Ya existe el proceso X' }));
-    montar('/registros/civil/nuevo');
+    instalarApi(responder('crear', 409, { error: 'Ya existe el proceso X' }));
+    await montar('/registros/civil/nuevo');
     await screen.findByRole('heading', { name: 'Nuevo registro civil' });
     escribir('Radicado', 'X');
     fireEvent.click(screen.getByRole('button', { name: 'Crear registro' }));
@@ -197,12 +226,12 @@ describe('modificación', () => {
     ],
   });
   const cargar: Handler = (l) =>
-    l.metodo === 'GET' && ruta(l) === '/procesos/civil/2587%200001' ? { status: 200, body: existente } : undefined;
+    esRpc(l, 'obtener_proceso') && args(l).p_radicado === '2587 0001' ? { status: 200, body: existente } : undefined;
   const URL_EDITAR = '/registros/civil/2587%200001/editar';
 
   it('carga los datos, bloquea el radicado y envía PUT con los cambios', async () => {
-    const { llamadas } = instalarApi(cargar, responder('PUT', 200, existente));
-    montar(URL_EDITAR);
+    const { llamadas } = instalarApi(cargar, responder('actualizar', 200, existente));
+    await montar(URL_EDITAR);
     expect(await screen.findByDisplayValue('Bancolombia SA')).toBeInTheDocument();
     expect(screen.getByLabelText('Radicado')).toHaveAttribute('readonly');
     expect(screen.getByLabelText('Radicado')).toHaveValue('2587 0001');
@@ -217,9 +246,9 @@ describe('modificación', () => {
     await screen.findByRole('heading', { name: 'Tablero' });
     const [put, ...otras] = escrituras(llamadas);
     expect(otras).toHaveLength(0);
-    expect(put).toMatchObject({ metodo: 'PUT', headers: { Authorization: 'Bearer jwt-123' } });
-    expect(ruta(put!)).toBe('/procesos/civil/2587%200001');
-    expect(put!.body).toMatchObject({
+    expect(put).toMatchObject({ rpc: 'guardar_proceso', headers: { authorization: 'Bearer jwt-123' } });
+    expect(args(put!)).toMatchObject({ p_tipo: 'civil', p_radicado: '2587 0001' });
+    expect(args(put!).p_proceso).toMatchObject({
       radicado: '2587 0001',
       observaciones: 'Nuevo texto',
       detalle: { al_despacho: 'SI' },
@@ -232,9 +261,9 @@ describe('modificación', () => {
 
   it('si el proceso no existe informa y no ofrece el formulario (no crea nada)', async () => {
     const { llamadas } = instalarApi((l) =>
-      l.metodo === 'GET' && ruta(l).startsWith('/procesos/civil/') ? { status: 404, body: { error: 'Proceso no encontrado' } } : undefined,
+      esRpc(l, 'obtener_proceso') ? { status: 200, body: null } : undefined,
     );
-    montar('/registros/civil/NOEXISTE/editar');
+    await montar('/registros/civil/NOEXISTE/editar');
     expect(await screen.findByRole('alert')).toHaveTextContent('El proceso no existe o ya fue eliminado.');
     expect(screen.queryByRole('button', { name: 'Guardar cambios' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Crear registro' })).not.toBeInTheDocument();
@@ -243,26 +272,25 @@ describe('modificación', () => {
 
   it('no permite modificar un proceso de otro usuario', async () => {
     instalarApi((l) =>
-      l.metodo === 'GET' && ruta(l) === '/procesos/civil/2587%200001' ? { status: 200, body: { ...existente, user_id: 99 } } : undefined,
+      esRpc(l, 'obtener_proceso') ? { status: 200, body: { ...existente, user_id: OTRO } } : undefined,
     );
-    montar(URL_EDITAR);
+    await montar(URL_EDITAR);
     expect(await screen.findByRole('alert')).toHaveTextContent('pertenece a otro usuario');
     expect(screen.queryByRole('button', { name: 'Guardar cambios' })).not.toBeInTheDocument();
   });
 
   it('muestra el 403 del servidor si el guardado es rechazado', async () => {
-    instalarApi(cargar, responder('PUT', 403, { error: 'No puedes modificar' }));
-    montar(URL_EDITAR);
+    instalarApi(cargar, responder('actualizar', 403, { error: 'No puedes modificar' }));
+    await montar(URL_EDITAR);
     await screen.findByDisplayValue('Bancolombia SA');
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('pertenece a otro usuario');
   });
 
   it('el listado enlaza a la modificación con el radicado codificado', async () => {
-    instalarApi((l) =>
-      ruta(l) === '/procesos/civil' ? { status: 200, body: { tipo: 'civil', total: 1, items: [existente], limit: 20, offset: 0 } } : undefined,
+    instalarApi(lista('civil', [existente]),
     );
-    montar('/tablero');
+    await montar('/tablero');
     const enlace = await screen.findByRole('link', { name: 'Modificar 2587 0001' });
     expect(enlace).toHaveAttribute('href', URL_EDITAR);
   });
@@ -272,12 +300,9 @@ describe('informe secretarial', () => {
   it('descarga el .docx del proceso desde el listado, también si es de otro usuario', async () => {
     URL.createObjectURL = () => 'blob:informe';
     URL.revokeObjectURL = () => {};
-    const { llamadas } = instalarApi((l) =>
-      l.metodo === 'GET' && ruta(l) === '/procesos/civil'
-        ? { status: 200, body: { tipo: 'civil', total: 1, items: [procesoEjemplo('2587 0001', { user_id: 99 })], limit: 20, offset: 0 } }
-        : undefined,
+    const { llamadas } = instalarApi(lista('civil', [procesoEjemplo('2587 0001', { user_id: OTRO })]),
     );
-    montar('/tablero');
+    await montar('/tablero');
     fireEvent.click(await screen.findByRole('button', { name: 'Informe secretarial 2587 0001' }));
     await waitFor(() =>
       expect(llamadas.some((l) => ruta(l) === '/procesos/civil/2587%200001/informe-secretarial')).toBe(true),
@@ -287,28 +312,22 @@ describe('informe secretarial', () => {
   it('muestra el error si la generación falla', async () => {
     instalarApi(
       (l) => (ruta(l).endsWith('/informe-secretarial') ? { status: 404, body: { error: 'Proceso no encontrado' } } : undefined),
-      (l) =>
-        l.metodo === 'GET' && ruta(l) === '/procesos/civil'
-          ? { status: 200, body: { tipo: 'civil', total: 1, items: [procesoEjemplo('2587 0001')], limit: 20, offset: 0 } }
-          : undefined,
+      lista('civil', [procesoEjemplo('2587 0001')]),
     );
-    montar('/tablero');
+    await montar('/tablero');
     fireEvent.click(await screen.findByRole('button', { name: 'Informe secretarial 2587 0001' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo generar el informe de 2587 0001');
   });
 });
 
 describe('oficio', () => {
-  const lista: Handler = (l) =>
-    l.metodo === 'GET' && ruta(l) === '/procesos/civil'
-      ? { status: 200, body: { tipo: 'civil', total: 1, items: [procesoEjemplo('2587 0001')], limit: 20, offset: 0 } }
-      : undefined;
+  const listaCivil: Handler = lista('civil', [procesoEjemplo('2587 0001')]);
 
   it('pide asunto y contenido y no genera nada hasta tenerlos', async () => {
     URL.createObjectURL = () => 'blob:oficio';
     URL.revokeObjectURL = () => {};
-    const { llamadas } = instalarApi((l) => (ruta(l).endsWith('/oficio') ? { status: 200, body: {} } : undefined), lista);
-    montar('/tablero');
+    const { llamadas } = instalarApi((l) => (ruta(l).endsWith('/oficio') ? { status: 200, body: {} } : undefined), listaCivil);
+    await montar('/tablero');
     fireEvent.click(await screen.findByRole('button', { name: 'Oficio 2587 0001' }));
     fireEvent.click(screen.getByRole('button', { name: 'Generar y descargar' }));
     expect(screen.getByText('El asunto es obligatorio.')).toBeInTheDocument();
@@ -334,9 +353,9 @@ describe('oficio', () => {
   it('muestra el error del servidor y conserva lo escrito', async () => {
     instalarApi(
       (l) => (ruta(l).endsWith('/oficio') ? { status: 404, body: { error: 'Proceso no encontrado' } } : undefined),
-      lista,
+      listaCivil,
     );
-    montar('/tablero');
+    await montar('/tablero');
     fireEvent.click(await screen.findByRole('button', { name: 'Oficio 2587 0001' }));
     escribir('Asunto', 'A');
     escribir('Contenido', 'B');
@@ -347,18 +366,15 @@ describe('oficio', () => {
 });
 
 describe('eliminación', () => {
-  const listado = (items: unknown[]): Handler => (l) =>
-    l.metodo === 'GET' && ruta(l) === '/procesos/civil'
-      ? { status: 200, body: { tipo: 'civil', total: items.length, items, limit: 20, offset: 0 } }
-      : undefined;
+  const listado = (items: unknown[]): Handler => lista('civil', items);
 
   it('pide confirmación, envía DELETE y recarga el listado', async () => {
     let eliminado = false;
     const { llamadas } = instalarApi(
-      (l) => (l.metodo === 'DELETE' ? ((eliminado = true), { status: 204, body: null }) : undefined),
+      (l) => (esRpc(l, 'eliminar_procesos') ? ((eliminado = true), { status: 200, body: 1 }) : undefined),
       (l) => (eliminado ? undefined : listado([procesoEjemplo('2587 0001')])(l)),
     );
-    montar('/tablero');
+    await montar('/tablero');
     fireEvent.click(await screen.findByRole('button', { name: 'Eliminar 2587 0001' }));
     expect(escrituras(llamadas)).toHaveLength(0);
 
@@ -366,13 +382,13 @@ describe('eliminación', () => {
     await waitFor(() => expect(screen.queryByText('2587 0001')).not.toBeInTheDocument());
     const [del, ...otras] = escrituras(llamadas);
     expect(otras).toHaveLength(0);
-    expect(del).toMatchObject({ metodo: 'DELETE', headers: { Authorization: 'Bearer jwt-123' } });
-    expect(ruta(del!)).toBe('/procesos/civil/2587%200001');
+    expect(del).toMatchObject({ rpc: 'eliminar_procesos', headers: { authorization: 'Bearer jwt-123' } });
+    expect(args(del!)).toEqual({ p_tipo: 'civil', p_radicados: ['2587 0001'] });
   });
 
   it('"No" cancela sin llamar a la API', async () => {
     const { llamadas } = instalarApi(listado([procesoEjemplo('2587 0001')]));
-    montar('/tablero');
+    await montar('/tablero');
     fireEvent.click(await screen.findByRole('button', { name: 'Eliminar 2587 0001' }));
     fireEvent.click(screen.getByRole('button', { name: 'No' }));
     expect(screen.getByRole('button', { name: 'Eliminar 2587 0001' })).toBeInTheDocument();
@@ -380,8 +396,8 @@ describe('eliminación', () => {
   });
 
   it('procesos de otro usuario aparecen solo de lectura, y los sin propietario son editables', async () => {
-    instalarApi(listado([procesoEjemplo('AJENO', { id: 2, user_id: 99 }), procesoEjemplo('LIBRE', { id: 3, user_id: null })]));
-    montar('/tablero');
+    instalarApi(listado([procesoEjemplo('AJENO', { id: 2, user_id: OTRO }), procesoEjemplo('LIBRE', { id: 3, user_id: null })]));
+    await montar('/tablero');
     await screen.findByText('AJENO');
     expect(screen.queryByRole('button', { name: 'Eliminar AJENO' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Modificar AJENO' })).not.toBeInTheDocument();
@@ -390,8 +406,8 @@ describe('eliminación', () => {
   });
 
   it('muestra un aviso si el servidor responde 403', async () => {
-    instalarApi((l) => (l.metodo === 'DELETE' ? { status: 403, body: { error: 'ajeno' } } : undefined), listado([procesoEjemplo('2587 0001')]));
-    montar('/tablero');
+    instalarApi((l) => (esRpc(l, 'eliminar_procesos') ? errorPg(403, 'ajeno') : undefined), listado([procesoEjemplo('2587 0001')]));
+    await montar('/tablero');
     fireEvent.click(await screen.findByRole('button', { name: 'Eliminar 2587 0001' }));
     fireEvent.click(screen.getByRole('button', { name: 'Sí, eliminar' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('pertenece a otro usuario');
@@ -402,7 +418,7 @@ describe('eliminación', () => {
 describe('secciones de partes colapsables', () => {
   it('al crear todas arrancan abiertas; se pueden contraer una a una y todas a la vez', async () => {
     instalarApi();
-    montar('/registros/civil/nuevo');
+    await montar('/registros/civil/nuevo');
     await screen.findByRole('heading', { name: 'Nuevo registro civil' });
     const dte1 = screen.getByRole('button', { name: /Demandante 1/ });
     expect(dte1).toHaveAttribute('aria-expanded', 'true');
@@ -420,8 +436,8 @@ describe('secciones de partes colapsables', () => {
   });
 
   it('conserva lo escrito al colapsar, lo resume en la cabecera y lo envía al guardar', async () => {
-    const { llamadas } = instalarApi(responder('POST', 201, procesoEjemplo('R1')));
-    montar('/registros/civil/nuevo');
+    const { llamadas } = instalarApi(responder('crear', 201, procesoEjemplo('R1')));
+    await montar('/registros/civil/nuevo');
     await screen.findByRole('heading', { name: 'Nuevo registro civil' });
     escribir('Radicado', 'R1');
     const grupo = screen.getByRole('group', { name: 'Demandante 1' });
@@ -434,16 +450,16 @@ describe('secciones de partes colapsables', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Crear registro' }));
     await screen.findByRole('heading', { name: 'Tablero' });
-    expect(escrituras(llamadas)[0]!.body).toMatchObject({ partes: [{ rol: 'demandante', orden: 1, nombre: 'Ana Pérez' }] });
+    expect(args(escrituras(llamadas)[0]!).p_proceso).toMatchObject({ partes: [{ rol: 'demandante', orden: 1, nombre: 'Ana Pérez' }] });
   });
 
   it('al modificar, solo están abiertas las partes con datos', async () => {
     instalarApi((l) =>
-      l.metodo === 'GET' && ruta(l) === '/procesos/civil/R1'
+      esRpc(l, 'obtener_proceso') && args(l).p_radicado === 'R1'
         ? { status: 200, body: procesoEjemplo('R1', { partes: [{ rol: 'demandante', orden: 1, nombre: 'Bancolombia SA' }] }) }
         : undefined,
     );
-    montar('/registros/civil/R1/editar');
+    await montar('/registros/civil/R1/editar');
     await screen.findByDisplayValue('Bancolombia SA');
     expect(screen.getByRole('button', { name: /Demandante 1/ })).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('button', { name: /Demandado 1/ })).toHaveAttribute('aria-expanded', 'false');
@@ -452,7 +468,7 @@ describe('secciones de partes colapsables', () => {
 
   it('abre la sección colapsada que tiene un error de validación', async () => {
     instalarApi();
-    montar('/registros/tutela/nuevo');
+    await montar('/registros/tutela/nuevo');
     await screen.findByRole('heading', { name: 'Nuevo registro tutelas' });
     fireEvent.change(within(screen.getByRole('group', { name: 'Accionante' })).getByLabelText(/Email/), { target: { value: 'malo' } });
     fireEvent.click(screen.getByRole('button', { name: /Accionante/ }));

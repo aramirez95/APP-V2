@@ -2,19 +2,23 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import JSZip from 'jszip';
 import request from 'supertest';
 import type { Express } from 'express';
-import { createApp } from '../src/app.js';
-import { openDb, type Db } from '../src/db/connection.js';
+import type { Db } from '../src/db/connection.js';
 import { fechaLarga } from '../src/modules/procesos/informe.js';
-import { clienteAutenticado, registrarUsuario } from './helpers.js';
+import { appDePrueba, clienteAutenticado, crearUsuario, dbDePrueba, navegador, type Navegador } from './helpers.js';
 
 let app: Express;
 let db: Db;
+/** Peticiones a la API Express con la sesión de Ana. */
 let ana: ReturnType<typeof clienteAutenticado>;
+/** Lo que Ana hace desde el navegador (crear procesos). */
+let nav: Navegador;
 
 beforeEach(async () => {
-  db = openDb(':memory:');
-  app = createApp({ db });
-  ana = clienteAutenticado(app, await registrarUsuario(app, db, 'ana@example.com'));
+  db = await dbDePrueba();
+  app = appDePrueba(db);
+  const id = await crearUsuario(db, 'ana@example.com');
+  ana = clienteAutenticado(app, id);
+  nav = navegador(db, id);
 });
 
 type Parser = Parameters<ReturnType<ReturnType<typeof clienteAutenticado>['get']>['parse']>[0];
@@ -32,18 +36,22 @@ async function textoDocx(buffer: Buffer): Promise<string> {
     .replace(/&amp;/g, '&');
 }
 
+/** Espera a que el navegador cree el proceso y comprueba que fue un 201. */
+async function creado(r: Promise<{ status: number; body: unknown }>) {
+  const res = await r;
+  expect(res.status, JSON.stringify(res.body)).toBe(201);
+  return res;
+}
+
 const partes = (...p: [string, string][]) => p.map(([rol, nombre], i) => ({ rol, orden: i + 1, nombre }));
 
 describe('GET /procesos/:tipo/:radicado/informe-secretarial', () => {
   it('genera un .docx con radicado, fecha y partes del proceso civil', async () => {
-    await ana
-      .post('/procesos/civil')
-      .send({
+    await creado(nav.crear('civil', {
         radicado: '2587540890012025 00193',
         subclasificacion: 'Ejecutivo singular',
         partes: partes(['demandante', 'Davivienda S.A.'], ['demandado', 'Pedro & Cía <Botero>']),
-      })
-      .expect(201);
+      }));
 
     const res = await ana
       .get('/procesos/civil/2587540890012025%2000193/informe-secretarial')
@@ -62,14 +70,8 @@ describe('GET /procesos/:tipo/:radicado/informe-secretarial', () => {
   });
 
   it('redacta el cuerpo según el tipo (tutela y penal) y pluraliza las partes', async () => {
-    await ana
-      .post('/procesos/tutela')
-      .send({ radicado: 'T-1', partes: partes(['accionante', 'Ana'], ['accionante', 'Luis'], ['accionado', 'EPS Sana']) })
-      .expect(201);
-    await ana
-      .post('/procesos/penal')
-      .send({ radicado: 'P-1', detalle: { delito: 'Hurto' }, partes: partes(['victima', 'Marta'], ['procesado', 'Juan']) })
-      .expect(201);
+    await creado(nav.crear('tutela', { radicado: 'T-1', partes: partes(['accionante', 'Ana'], ['accionante', 'Luis'], ['accionado', 'EPS Sana']) }));
+    await creado(nav.crear('penal', { radicado: 'P-1', detalle: { delito: 'Hurto' }, partes: partes(['victima', 'Marta'], ['procesado', 'Juan']) }));
 
     const tutela = await ana.get('/procesos/tutela/T-1/informe-secretarial').buffer().parse(binario).expect(200);
     expect(await textoDocx(tutela.body as Buffer)).toContain(
@@ -89,9 +91,7 @@ describe('GET /procesos/:tipo/:radicado/informe-secretarial', () => {
 
 describe('POST /procesos/civil/:radicado/oficio', () => {
   const crearCivil = () =>
-    ana
-      .post('/procesos/civil')
-      .send({
+    creado(nav.crear('civil', {
         radicado: '2587540890012008 00164',
         subclasificacion: 'Ejecutivo',
         partes: [
@@ -99,8 +99,7 @@ describe('POST /procesos/civil/:radicado/oficio', () => {
           { rol: 'demandado', orden: 1, nombre: 'Edgar Yahir Bedoya Quimbayo', tipo_identificacion: 'CEDULA', identificacion: '93.135.638' },
           { rol: 'demandado', orden: 2, nombre: 'Inversiones S&A', tipo_identificacion: 'NIT', identificacion: '900.1-2' },
         ],
-      })
-      .expect(201);
+      }));
 
   it('genera el oficio con asunto, contenido en varios párrafos y datos del proceso', async () => {
     await crearCivil();

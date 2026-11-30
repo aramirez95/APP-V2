@@ -1,3 +1,6 @@
+import { supabase } from '../lib/supabase';
+
+// API Express (solo Excel y Word). Vacío = mismo origen (la API sirve también el frontend).
 const API_URL: string = import.meta.env.VITE_API_URL ?? 'http://localhost:3000';
 
 export class ApiError extends Error {
@@ -85,4 +88,23 @@ export async function descargar(
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
+}
+
+/** Traduce un error de Supabase (PostgREST) a los errores de la app. Las funciones SQL usan códigos PT4xx = estado HTTP. */
+export function errorDeSupabase(error: { message: string; code?: string }, status: number): Error {
+  if (status === 0 || /failed to fetch|networkerror|fetch failed|load failed/i.test(error.message)) return new NetworkError();
+  if (error.code === '42501') return new ApiError(403, 'No tienes permiso para esta operación');
+  if (error.code === '23505') return new ApiError(409, 'El registro ya existe');
+  if (error.code?.startsWith('PGRST3')) return new ApiError(401, 'Sesión inválida o expirada');
+  return new ApiError(status || 500, error.message);
+}
+
+/** Llama a una función SQL de supabase/schema.sql con la sesión del usuario (RLS decide qué puede hacer). */
+export async function rpc<T>(funcion: string, args: Record<string, unknown> = {}, signal?: AbortSignal): Promise<T> {
+  let consulta = supabase.rpc(funcion, args);
+  if (signal) consulta = consulta.abortSignal(signal);
+  const { data, error, status } = await consulta;
+  if (signal?.aborted) throw new DOMException('Cancelado', 'AbortError');
+  if (error) throw errorDeSupabase(error, status);
+  return data as T;
 }

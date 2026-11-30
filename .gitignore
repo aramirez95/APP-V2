@@ -6,3 +6,5 @@ data/*.db*
 *.xlsx
 ~$*
 .run
+backups
+data/pglite

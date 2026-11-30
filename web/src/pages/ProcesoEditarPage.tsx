@@ -12,21 +12,21 @@ import { ETIQUETA_TIPO, esTipo } from '../lib/tipos';
 /** Modifica un proceso existente; nunca crea uno nuevo (si no existe, informa y no muestra el formulario). */
 export function ProcesoEditarPage() {
   const { tipo, radicado } = useParams();
-  const { token, user } = useAuth();
+  const { user } = useAuth();
   const navigate = useNavigate();
   const valido = !!tipo && esTipo(tipo) && !!radicado;
   const proceso = useApi(
-    (t, signal) => (valido ? obtenerProceso(t, tipo as 'civil', radicado!, signal) : Promise.reject(new Error('Ruta inválida'))),
+    (signal) => (valido ? obtenerProceso(tipo as 'civil', radicado!, signal) : Promise.reject(new Error('Ruta inválida'))),
     [tipo, radicado],
   );
-  const catalogos = useApi((t, signal) => obtenerCatalogos(t, signal), []);
+  const catalogos = useApi((signal) => obtenerCatalogos(signal), []);
   if (!valido || !esTipo(tipo)) return <Navigate to="/tablero" replace />;
 
   const ajeno = proceso.data && proceso.data.user_id !== null && proceso.data.user_id !== user?.id;
   const noExiste = proceso.error instanceof ApiError && proceso.error.status === 404;
 
   return (
-    <main className="contenido">
+    <main className={`contenido contenido-angosto tipo-${tipo}`}>
       <h1>Modificar registro {ETIQUETA_TIPO[tipo].toLowerCase()}</h1>
       <p>
         <Link className="btn-enlace" to="/tablero">
@@ -46,12 +46,13 @@ export function ProcesoEditarPage() {
       )}
       {proceso.data && !ajeno && (
         <ProcesoForm
+          key={`${tipo}|${proceso.data.radicado}`}
           tipo={tipo}
           modo="editar"
           inicial={valoresIniciales(tipo, proceso.data)}
           catalogos={catalogos.data}
           onEnviar={async (v) => {
-            await actualizarProceso(token!, tipo, proceso.data!.radicado, cuerpoProceso(tipo, v));
+            await actualizarProceso(tipo, proceso.data!.radicado, cuerpoProceso(tipo, v));
             navigate('/tablero');
           }}
         />

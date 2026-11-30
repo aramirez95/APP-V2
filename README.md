@@ -1,33 +1,61 @@
 # LBS – Gestor de procesos jurídicos
 
-API REST (Express 5 + TypeScript + SQLite) y SPA (React 19 + Vite) para gestionar procesos civiles, penales y de tutela, con importación/exportación Excel, dashboard y aprobación de cuentas por un superadmin.
+SPA (React 19 + Vite) con **Supabase** (Auth + PostgreSQL con RLS) y una API pequeña (Express 5 + TypeScript) para gestionar procesos civiles, penales y de tutela. Incluye importación y exportación Excel, documentos Word, tablero y aprobación de cuentas por un superadmin.
+
+## Arquitectura
+
+| Pieza | Qué hace |
+|---|---|
+| **Supabase Auth** | Registro, inicio de sesión y sesiones (`signUp`, `signInWithPassword`, `onAuthStateChange`). |
+| **Supabase Postgres** | Datos y reglas de negocio: tablas, políticas RLS y funciones RPC en [supabase/schema.sql](supabase/schema.sql). |
+| **Frontend** (`web/`) | Habla directamente con Supabase mediante `supabase-js`, usando solo la clave pública. |
+| **API Express** (`src/`) | Solo importa y exporta Excel y genera Word (Informe secretarial, Oficio). Consulta Supabase con el token del usuario, así que tiene sus mismos permisos. También puede servir el frontend compilado. |
+
+La seguridad no depende del frontend. Las políticas RLS impiden ver datos sin una cuenta aprobada y modificar procesos ajenos, aunque alguien use la API REST de Supabase directamente. Las pruebas de [tests/rls.test.ts](tests/rls.test.ts) lo verifican. Detalles en [docs/API.md](docs/API.md).
 
 ## Requisitos
-- Node.js >= 20
+- Node.js >= 22.9
+- Un proyecto de Supabase (o `npx supabase start` en local, con Docker)
 
 ## Instalación
 ```bash
-npm install            # API (raíz)
+npm install            # API y scripts (raíz)
 cd web && npm install  # frontend
 ```
 
-## Variables de entorno
+## Configuración
 
-### API
-| Variable | Descripción | Por defecto |
-|---|---|---|
-| `JWT_SECRET` | Secreto de firma (mín. 32 caracteres). **Obligatorio en producción.** | aleatorio por proceso (solo desarrollo) |
-| `PORT` | Puerto HTTP | `3000` |
-| `DB_PATH` | Ruta de la base SQLite | `data/lbs.db` |
-| `CORS_ORIGIN` | Orígenes permitidos, separados por coma | `http://localhost:5173` |
-| `TRUST_PROXY` | Nº de proxies de confianza delante de la API | `0` |
-| `AUTH_RATE_LIMIT_MAX` | Intentos por IP en login/registro (0 = sin límite) | `20` |
-| `AUTH_RATE_LIMIT_WINDOW_MS` | Ventana del límite | `900000` |
+1. **Esquema:** aplica [supabase/schema.sql](supabase/schema.sql) con `DATABASE_URL=… npm run db:migrar`, o pégalo en el SQL Editor de Supabase. Se puede repetir en cada actualización.
+2. **Variables de la API:** ver [.env.example](.env.example).
 
-### Frontend (`web/.env`)
-| Variable | Descripción | Por defecto |
-|---|---|---|
-| `VITE_API_URL` | URL de la API | `http://localhost:3000` |
+   | Variable | Descripción |
+   |---|---|
+   | `SUPABASE_URL`, `SUPABASE_ANON_KEY` | Proyecto y clave **pública** (anon o publishable). **Obligatorias en producción.** |
+   | `PORT` | Puerto HTTP (por defecto `3000`) |
+   | `CORS_ORIGIN` | Orígenes permitidos, separados por coma (por defecto `http://localhost:5173`) |
+   | `WEB_DIST` | Carpeta del frontend compilado que se sirve si existe (por defecto `web/dist`) |
+   | `DATABASE_URL`, `DATABASE_SSL`, `DATABASE_SSL_CA` | **Solo para los scripts de administración** (esquema, migración, respaldos, superadmin). La API no los usa. |
+
+3. **Variables del frontend:** van en `web/.env`; ver [web/.env.example](web/.env.example).
+
+   | Variable | Descripción |
+   |---|---|
+   | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` | Proyecto y clave **pública**. Nunca la `service_role`. |
+   | `VITE_API_URL` | URL de la API Express (vacío = mismo origen) |
+
+4. **Supabase Auth:** en Authentication → Providers → Email decide si exiges confirmar el email. La app funciona de las dos formas. En URL Configuration pon la dirección de la app como *Site URL*.
+
+## Primer superadmin
+Las cuentas nuevas quedan pendientes hasta que un superadmin las apruebe. Para crear el primero:
+1. Regístrate en la app.
+2. Ejecuta:
+   ```bash
+   SUPERADMIN_EMAIL=admin@ejemplo.com DATABASE_URL=… npm run superadmin
+   ```
+
+Después, ese administrador puede editar el nombre y el rol de las demás cuentas en la pantalla **Usuarios**.
+
+Las contraseñas las gestiona Supabase Auth: para restablecer una, usa "Send password recovery" en el panel de Supabase.
 
 ## Desarrollo
 ```bash
@@ -35,25 +63,28 @@ npm run dev            # API con recarga en :3000
 cd web && npm run dev  # frontend en :5173
 ```
 
-## Primer superadmin
-Las cuentas nuevas quedan pendientes hasta que un superadmin las apruebe. Para crear el primero (o restablecer su contraseña si el email ya existe):
-```bash
-SUPERADMIN_EMAIL=admin@ejemplo.com SUPERADMIN_PASSWORD='clave-segura-1' npm run superadmin
-```
-
 ## Pruebas y build
 ```bash
-npm run typecheck && npm test          # API
-cd web && npm test && npm run build    # frontend
+npm run typecheck && npm test          # API, RLS y funciones SQL sobre PGlite (Postgres embebido)
+cd web && npm test && npm run build    # frontend (Supabase simulado)
 npm run build                          # API -> dist/
 ```
+Para probar contra un Postgres real, por ejemplo `npx supabase start`:
+```bash
+TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres npm test
+```
+**¡Esto borra los datos de esa base!**
 
 ## Producción
 ```bash
-npm run build
-JWT_SECRET=... NODE_ENV=production npm start
+npm run build && (cd web && npm run build)
+node --env-file=.env dist/server.js    # sirve también web/dist
 ```
-Sirve `web/dist` con cualquier servidor estático y configura `VITE_API_URL` al compilar. Haz copias de seguridad periódicas de `data/lbs.db` (y de sus archivos `-wal`/`-shm`, o usa `sqlite3 data/lbs.db ".backup copia.db"`).
 
-## Documentación de la API
-Ver [docs/API.md](docs/API.md).
+## Respaldos
+Además de los respaldos de Supabase, `npm run respaldar` exporta perfiles, cuentas (con el hash de la contraseña) y procesos a `backups/lbs-<fecha-hora>.json.gz`. Variables: `BACKUP_DIR`, `BACKUP_KEEP_DAYS`. El respaldo se restaura en un proyecto vacío con `npm run restaurar -- <archivo>`. **Trata los respaldos como información sensible.**
+
+## Documentación
+- [docs/API.md](docs/API.md): Supabase (Auth, RLS, RPC) y API Express.
+- [docs/MIGRACION-SUPABASE.md](docs/MIGRACION-SUPABASE.md): migración desde la versión con SQLite y autenticación propia.
+- [docs/DESPLIEGUE.md](docs/DESPLIEGUE.md): servidor Windows 11.
