@@ -1,38 +1,84 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import cors from 'cors';
+import helmet from 'helmet';
 import multer from 'multer';
-import express, { type ErrorRequestHandler, type Express } from 'express';
-import { config } from './config/env.js';
-import type { Db } from './db/connection.js';
-import { initSchema } from './db/schema.js';
-import { requireAuth } from './modules/auth/middleware.js';
-import { authRouter } from './modules/auth/routes.js';
-import { createAuthService } from './modules/auth/service.js';
-import { dashboardRouter } from './modules/dashboard/routes.js';
-import { catalogosRouter } from './modules/procesos/catalogos.js';
+import express, { type ErrorRequestHandler, type Express, type RequestHandler } from 'express';
 import { procesosRouter } from './modules/procesos/routes.js';
+import type { ClienteDatos, FabricaDatos } from './shared/datos.js';
 import { HttpError } from './shared/http-error.js';
 
-export interface AppOptions {
-  db: Db;
-  jwtSecret?: string;
-  corsOrigins?: string[];
+declare global {
+  // eslint-disable-next-line @typescript-eslint/no-namespace
+  namespace Express {
+    interface Request {
+      /** Acceso a datos con la sesión de quien llama; solo presente tras conSesion. */
+      datos?: ClienteDatos;
+    }
+  }
 }
 
-export function createApp({ db, jwtSecret = config.jwtSecret, corsOrigins = config.corsOrigins }: AppOptions): Express {
-  initSchema(db);
+export interface AppOptions {
+  /** Crea el cliente de datos con el token del usuario (Supabase en producción, Postgres local en pruebas). */
+  datos: FabricaDatos;
+  corsOrigins?: string[];
+  /** URL de Supabase: el navegador se conecta a ella, así que la política CSP debe permitirla. */
+  supabaseUrl?: string;
+  /** Carpeta del frontend compilado; si existe, se sirve con fallback a index.html (SPA). */
+  webDist?: string;
+}
 
+/**
+ * Exige un token Bearer válido de una cuenta aprobada antes de procesar la petición (p. ej. antes de
+ * recibir y leer un Excel de 20 MB). Lo comprueba Supabase (firma, caducidad) con es_aprobado();
+ * después, cada consulta se hace con ese mismo token y RLS decide qué puede hacer el usuario.
+ */
+function conSesion(fabrica: FabricaDatos): RequestHandler {
+  return async (req, _res, next) => {
+    const match = req.headers.authorization?.match(/^Bearer\s+(\S+)$/i);
+    if (!match?.[1]) throw new HttpError(401, 'Token requerido');
+    const datos = fabrica(match[1]);
+    if (!(await datos.rpc<boolean>('es_aprobado', {}))) throw new HttpError(403, 'Tu cuenta no está autorizada');
+    req.datos = datos;
+    next();
+  };
+}
+
+export function createApp({ datos, corsOrigins = [], supabaseUrl, webDist }: AppOptions): Express {
   const app = express();
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          // El frontend habla con Supabase (REST y Auth) además de con esta API.
+          connectSrc: ["'self'", ...(supabaseUrl ? [supabaseUrl] : [])],
+        },
+      },
+    }),
+  );
   app.use(cors({ origin: corsOrigins, exposedHeaders: ['Content-Disposition'] }));
-  app.use(express.json());
+  app.use(express.json({ limit: '1mb' }));
 
   app.get('/health', (_req, res) => {
     res.json({ status: 'ok' });
   });
 
-  app.use('/auth', authRouter(createAuthService(db, jwtSecret), jwtSecret));
-  app.use('/dashboard', requireAuth(jwtSecret), dashboardRouter(db));
-  app.use('/catalogos', requireAuth(jwtSecret), catalogosRouter(db));
-  app.use('/procesos', requireAuth(jwtSecret), procesosRouter(db));
+  app.use('/procesos', conSesion(datos), procesosRouter());
+
+  if (webDist && existsSync(resolve(webDist, 'index.html'))) {
+    const raiz = resolve(webDist);
+    app.use(express.static(raiz, { index: 'index.html' }));
+    // Rutas del frontend (/tablero, /registros/…): las resuelve React Router. Solo para navegación del
+    // navegador (Accept: text/html); las peticiones de datos a rutas inexistentes reciben un 404 JSON.
+    app.use((req, res, next) => {
+      if (req.method !== 'GET' || req.accepts(['json', 'html']) !== 'html') return next();
+      res.sendFile(resolve(raiz, 'index.html'));
+    });
+  }
+
+  app.use((_req, res) => {
+    res.status(404).json({ error: 'No encontrado' });
+  });
 
   const onError: ErrorRequestHandler = (err, _req, res, _next) => {
     if (err instanceof HttpError) {
@@ -46,6 +92,10 @@ export function createApp({ db, jwtSecret = config.jwtSecret, corsOrigins = conf
     }
     if (err instanceof SyntaxError && 'body' in err) {
       res.status(400).json({ error: 'JSON inválido' });
+      return;
+    }
+    if ((err as { type?: string }).type === 'entity.too.large') {
+      res.status(413).json({ error: 'La petición es demasiado grande' });
       return;
     }
     console.error(err);

@@ -1,5 +1,9 @@
-import type { Db } from '../../db/connection.js';
-import { SIN_ESTADO, SIN_JURISDICCION, TIPOS, type Tipo } from '../procesos/types.js';
+import { TIPOS, type Tipo } from './tipos';
+
+/** Etiquetas con las que se muestran los valores vacíos (los filtros de buscar_procesos las reconocen). */
+export const SIN_ESTADO = 'Sin estado';
+export const SIN_JURISDICCION = 'Sin jurisdicción';
+export const SIN_CLASIFICACION = 'Sin clasificación';
 
 export type Alcance = 'todos' | 'mios';
 
@@ -27,7 +31,7 @@ export interface FilaAgrupada {
   tipo: Tipo;
   estado: string | null;
   jurisdiccion: string | null;
-  propio: number;
+  propio: boolean;
   total: number;
 }
 
@@ -62,7 +66,7 @@ export class Contador {
   }
 }
 
-/** Deriva todo el resumen de las filas agrupadas, de modo que los totales siempre cuadran. */
+/** Deriva todo el resumen (de las filas de la RPC resumen_procesos) de las filas agrupadas, de modo que los totales siempre cuadran. */
 export function construirResumen(filas: FilaAgrupada[], alcance: Alcance): ResumenDashboard {
   const mios = filas.reduce((acc, f) => acc + (f.propio ? f.total : 0), 0);
   const visibles = alcance === 'mios' ? filas.filter((f) => f.propio) : filas;
@@ -98,20 +102,4 @@ export function construirResumen(filas: FilaAgrupada[], alcance: Alcance): Resum
       PorEstado[]
     >,
   };
-}
-
-export function obtenerResumen(db: Db, userId: number, alcance: Alcance): ResumenDashboard {
-  // Una sola lectura (un único recorrido de la tabla): una instantánea coherente.
-  const filas = db
-    .prepare(
-      `SELECT tipo,
-              TRIM(estado)       AS estado,
-              TRIM(jurisdiccion) AS jurisdiccion,
-              (user_id IS @me)   AS propio,
-              COUNT(*)           AS total
-       FROM procesos
-       GROUP BY tipo, TRIM(estado), TRIM(jurisdiccion), (user_id IS @me)`,
-    )
-    .all({ me: userId }) as FilaAgrupada[];
-  return construirResumen(filas, alcance);
 }

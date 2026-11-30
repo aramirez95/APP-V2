@@ -1,8 +1,10 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ApiError, NetworkError } from '../api/client';
-import type { Sesion } from '../api/auth';
+import type { ResultadoRegistro, Sesion } from '../api/auth';
 import { useAuth } from '../auth/AuthContext';
+import { MINUTOS_LIMITE, cerradaPorInactividad } from '../auth/inactividad';
+import { AuthMarco } from '../components/AuthMarco';
 
 export type Campo = 'nombre' | 'email' | 'password';
 export type Valores = Record<Campo, string>;
@@ -30,7 +32,7 @@ export function mensajeDeError(err: unknown, modo: 'login' | 'registro'): string
   if (err instanceof ApiError) {
     if (err.status === 401) return 'Email o contraseña incorrectos.';
     if (err.status === 409) return 'Ya existe una cuenta con ese email. Prueba a iniciar sesión.';
-    if (err.status === 400) return err.message;
+    if (err.status === 400 || err.status === 403 || err.status === 429) return err.message;
     if (err.status >= 500) return 'El servidor tuvo un problema. Inténtalo de nuevo más tarde.';
   }
   return modo === 'login' ? 'No se pudo iniciar sesión.' : 'No se pudo crear la cuenta.';
@@ -38,11 +40,13 @@ export function mensajeDeError(err: unknown, modo: 'login' | 'registro'): string
 
 interface Props {
   modo: 'login' | 'registro';
-  enviar: (v: Valores) => Promise<Sesion>;
+  enviar: (v: Valores) => Promise<Sesion | ResultadoRegistro>;
+  /** Solo en registro: la cuenta queda pendiente de autorización, así que no se inicia sesión. */
+  alRegistrar?: (r: ResultadoRegistro) => void;
   pie: ReactNode;
 }
 
-export function AuthForm({ modo, enviar, pie }: Props) {
+export function AuthForm({ modo, enviar, alRegistrar, pie }: Props) {
   const esRegistro = modo === 'registro';
   const { iniciarSesion } = useAuth();
   const navigate = useNavigate();
@@ -50,6 +54,8 @@ export function AuthForm({ modo, enviar, pie }: Props) {
   const [valores, setValores] = useState<Valores>({ nombre: '', email: '', password: '' });
   const [errores, setErrores] = useState<Errores>({});
   const [errorGeneral, setErrorGeneral] = useState<string | null>(null);
+  // Se lee una vez al montar: tras un cierre por inactividad la pantalla de ingreso lo explica.
+  const [porInactividad] = useState(() => !esRegistro && cerradaPorInactividad());
   const [enviando, setEnviando] = useState(false);
 
   const cambiar = (campo: Campo) => (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -66,8 +72,12 @@ export function AuthForm({ modo, enviar, pie }: Props) {
 
     setEnviando(true);
     try {
-      const sesion = await enviar({ ...valores, email: valores.email.trim(), nombre: valores.nombre.trim() });
-      iniciarSesion(sesion);
+      const resultado = await enviar({ ...valores, email: valores.email.trim(), nombre: valores.nombre.trim() });
+      if (esRegistro) {
+        alRegistrar?.(resultado as ResultadoRegistro);
+        return;
+      }
+      iniciarSesion(resultado as Sesion);
       const destino = (location.state as { from?: string } | null)?.from ?? '/tablero';
       navigate(destino, { replace: true });
     } catch (err) {
@@ -99,11 +109,20 @@ export function AuthForm({ modo, enviar, pie }: Props) {
   );
 
   return (
-    <main className="auth-pagina">
+    <AuthMarco>
       <form className="auth-tarjeta" onSubmit={onSubmit} noValidate>
-        <h1>LBS</h1>
-        <p className="subtitulo">{esRegistro ? 'Crea tu cuenta' : 'Inicia sesión'}</p>
+        <h1>{esRegistro ? 'Crea tu cuenta' : 'Inicia sesión'}</h1>
+        <p className="subtitulo">
+          {esRegistro
+            ? 'Un administrador del despacho autorizará tu acceso.'
+            : 'Entra con el email y la contraseña de tu cuenta.'}
+        </p>
 
+        {porInactividad && !errorGeneral && (
+          <div role="status" className="aviso">
+            Tu sesión se cerró tras {MINUTOS_LIMITE} minutos sin actividad. Vuelve a entrar para continuar.
+          </div>
+        )}
         {errorGeneral && (
           <div role="alert" className="error-general">
             {errorGeneral}
@@ -120,6 +139,6 @@ export function AuthForm({ modo, enviar, pie }: Props) {
         </button>
         <p className="pie">{pie}</p>
       </form>
-    </main>
+    </AuthMarco>
   );
 }

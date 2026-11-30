@@ -5,3 +5,6 @@ data/*.db*
 .DS_Store
 *.xlsx
 ~$*
+.run
+backups
+data/pglite

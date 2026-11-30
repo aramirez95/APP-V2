@@ -4,9 +4,8 @@ import { resolve } from 'node:path';
 import ExcelJS from 'exceljs';
 import request from 'supertest';
 import type { Express } from 'express';
-import { createApp } from '../src/app.js';
-import { openDb, type Db } from '../src/db/connection.js';
-import { clienteAutenticado, registrarUsuario } from './helpers.js';
+import type { Db } from '../src/db/connection.js';
+import { appDePrueba, clienteAutenticado, crearUsuario, dbDePrueba, navegador, type Navegador } from './helpers.js';
 
 type Fila = Record<number, ExcelJS.CellValue>;
 
@@ -68,15 +67,21 @@ const tutela = (radicado: string): Fila => ({
 
 let db: Db;
 let app: Express;
-let api: ReturnType<typeof clienteAutenticado>;
+let anaId: string;
+/** Operaciones del navegador (supabase-js) como Ana. */
+let api: Navegador;
+/** Peticiones a la API Express (Excel y Word) con la sesión de Ana. */
+let http: ReturnType<typeof clienteAutenticado>;
 beforeEach(async () => {
-  db = openDb(':memory:');
-  app = createApp({ db });
-  api = clienteAutenticado(app, await registrarUsuario(app, 'ana@example.com'));
+  db = await dbDePrueba();
+  app = appDePrueba(db);
+  anaId = await crearUsuario(db, 'ana@example.com');
+  api = navegador(db, anaId);
+  http = clienteAutenticado(app, anaId);
 });
 
 const importar = (buf: Buffer, modo?: string) =>
-  api
+  http
     .post('/procesos/importar' + (modo ? `?modo=${modo}` : ''))
     .attach('archivo', buf, 'registros.xlsx');
 
@@ -92,7 +97,7 @@ describe('importación desde Excel', () => {
     expect(res.body).toMatchObject({ creados: 4, actualizados: 0, eliminados: 0, errores: [] });
     expect(res.body.hojas).toEqual(['civil', 'penal', 'tutela']);
 
-    const c = await api.get('/procesos/civil/2587540890012005%2000025');
+    const c = await api.obtener('civil', '2587540890012005 00025');
     expect(c.status).toBe(200);
     expect(c.body).toMatchObject({
       tipo: 'civil',
@@ -107,11 +112,11 @@ describe('importación desde Excel', () => {
       expect.objectContaining({ rol: 'demandado', orden: 1, nombre: 'Angela Bohorquez' }),
     ]);
 
-    const p = await api.get('/procesos/penal/2587540890012026%2000114');
+    const p = await api.obtener('penal', '2587540890012026 00114');
     expect(p.body.detalle).toMatchObject({ radicado_noticia: '25 875 60 00698 2018 00200', delito: 'Fraude', audiencia_pendiente: 'PROGRAMADA' });
     expect(p.body.partes.map((x: { rol: string }) => x.rol)).toEqual(['victima', 'procesado']);
 
-    const t = await api.get('/procesos/tutela/2587540890012019%2000083');
+    const t = await api.obtener('tutela', '2587540890012019 00083');
     expect(t.body.detalle).toEqual({});
     expect(t.body.partes.map((x: { rol: string }) => x.rol)).toEqual(['accionante', 'accionado']);
   });
@@ -121,9 +126,9 @@ describe('importación desde Excel', () => {
     const res = await importar(await crearExcel({ civil: [civil('A 2', 'Despacho'), civil('A 3')] }));
     expect(res.body).toMatchObject({ creados: 1, actualizados: 1, eliminados: 0 });
 
-    const lista = await api.get('/procesos/civil');
+    const lista = await api.listar('civil');
     expect(lista.body.total).toBe(3);
-    const a2 = await api.get('/procesos/civil/A%202');
+    const a2 = await api.obtener('civil', 'A 2');
     expect(a2.body.estado).toBe('Despacho');
   });
 
@@ -132,16 +137,16 @@ describe('importación desde Excel', () => {
     const res = await importar(await crearExcel({ civil: [civil('A 2')] }), 'sync');
     expect(res.body).toMatchObject({ creados: 0, actualizados: 1, eliminados: 1 });
 
-    expect((await api.get('/procesos/civil')).body.total).toBe(1);
-    expect((await api.get('/procesos/tutela')).body.total).toBe(1);
+    expect((await api.listar('civil')).body.total).toBe(1);
+    expect((await api.listar('tutela')).body.total).toBe(1);
   });
 
   it('eliminar: borra masivamente los radicados listados en el Excel', async () => {
     await importar(await crearExcel({ civil: [civil('A 1'), civil('A 2')], penal: [penal('P 1')] }));
     const res = await importar(await crearExcel({ civil: [civil('A 1')], penal: [penal('P 1')] }), 'eliminar');
     expect(res.body).toMatchObject({ creados: 0, actualizados: 0, eliminados: 2 });
-    expect((await api.get('/procesos/civil')).body.total).toBe(1);
-    expect((await api.get('/procesos/penal')).body.total).toBe(0);
+    expect((await api.listar('civil')).body.total).toBe(1);
+    expect((await api.listar('penal')).body.total).toBe(0);
   });
 
   it('reporta filas sin radicado y radicados duplicados sin abortar', async () => {
@@ -155,7 +160,7 @@ describe('importación desde Excel', () => {
   });
 
   it('rechaza peticiones inválidas', async () => {
-    expect((await api.post('/procesos/importar')).status).toBe(400);
+    expect((await http.post('/procesos/importar')).status).toBe(400);
     const noExcel = await importar(Buffer.from('no es un excel'));
     expect(noExcel.status).toBe(400);
     const modo = await importar(await crearExcel({ civil: [civil('A 1')] }), 'borrar-todo');
@@ -180,140 +185,148 @@ describe('CRUD individual', () => {
   };
 
   it('crea, consulta, modifica y elimina', async () => {
-    const creado = await api.post('/procesos/civil').send(body);
+    const creado = await api.crear('civil', body);
     expect(creado.status).toBe(201);
     expect(creado.body.radicado).toBe('2587 0001');
     expect(creado.body.partes[0]).toMatchObject({ rol: 'demandante', orden: 1, identificacion: '123' });
 
-    expect((await api.post('/procesos/civil').send(body)).status).toBe(409);
+    expect((await api.crear('civil', body)).status).toBe(409);
 
-    const mod = await api
-      .put('/procesos/civil/2587%200001')
-      .send({ estado: 'Secretaria', partes: [{ rol: 'demandante', nombre: 'Ana María' }] });
+    const mod = await api.actualizar('civil', '2587 0001', { estado: 'Secretaria', partes: [{ rol: 'demandante', nombre: 'Ana María' }] });
     expect(mod.status).toBe(200);
     expect(mod.body).toMatchObject({ estado: 'Secretaria', detalle: { al_despacho: null } });
     expect(mod.body.partes).toHaveLength(1);
 
-    expect((await api.delete('/procesos/civil/2587%200001')).status).toBe(204);
-    expect((await api.get('/procesos/civil/2587%200001')).status).toBe(404);
-    expect((await api.delete('/procesos/civil/2587%200001')).status).toBe(404);
+    expect((await api.eliminar('civil', '2587 0001')).status).toBe(204);
+    expect((await api.obtener('civil', '2587 0001')).status).toBe(404);
+    expect((await api.eliminar('civil', '2587 0001')).status).toBe(404);
   });
 
   it('elimina de forma masiva por lista de radicados', async () => {
-    for (const r of ['R1', 'R2', 'R3']) await api.post('/procesos/tutela').send({ radicado: r });
-    const res = await api.delete('/procesos/tutela').send({ radicados: ['R1', 'R3', 'NOEXISTE'] });
+    for (const r of ['R1', 'R2', 'R3']) await api.crear('tutela', { radicado: r });
+    const res = await api.eliminarVarios('tutela', ['R1', 'R3', 'NOEXISTE']);
     expect(res.body).toEqual({ eliminados: 2 });
-    expect((await api.get('/procesos/tutela')).body.items.map((p: { radicado: string }) => p.radicado)).toEqual(['R2']);
+    expect((await api.listar('tutela')).body.items.map((p: { radicado: string }) => p.radicado)).toEqual(['R2']);
   });
 
   it('valida el cuerpo y el tipo', async () => {
-    expect((await api.post('/procesos/civil').send({})).status).toBe(400);
-    expect((await api.post('/procesos/civil').send({ radicado: 'X', partes: [{ rol: 'victima' }] })).status).toBe(400);
-    expect((await api.post('/procesos/otro').send({ radicado: 'X' })).status).toBe(404);
-    expect((await api.put('/procesos/civil/NOEXISTE').send({})).status).toBe(404);
+    expect((await api.crear('civil', {})).status).toBe(400);
+    expect((await api.crear('civil', { radicado: 'X', partes: [{ rol: 'victima' }] })).status).toBe(400);
+    expect((await api.crear('otro', { radicado: 'X' })).status).toBe(400);
+    expect((await api.actualizar('civil', 'NOEXISTE', {})).status).toBe(404);
   });
 });
 
 describe('listado por tipo', () => {
-  it('lista cada tipo por separado y agrupado, con paginación', async () => {
+  it('lista cada tipo por separado, con paginación', async () => {
     await importar(
       await crearExcel({ civil: [civil('A 1'), civil('A 2'), civil('A 3')], penal: [penal('P 1')], tutela: [tutela('T 1')] }),
     );
 
-    const todos = await api.get('/procesos');
-    expect(todos.body.civil.total).toBe(3);
-    expect(todos.body.penal.total).toBe(1);
-    expect(todos.body.tutela.items[0].radicado).toBe('T 1');
-    expect(todos.body.civil.items.every((p: { tipo: string }) => p.tipo === 'civil')).toBe(true);
+    const civiles = await api.listar('civil');
+    expect(civiles.body.total).toBe(3);
+    expect((await api.listar('penal')).body.total).toBe(1);
+    expect((await api.listar('tutela')).body.items[0].radicado).toBe('T 1');
+    expect(civiles.body.items.every((p: { tipo: string }) => p.tipo === 'civil')).toBe(true);
 
-    const pag = await api.get('/procesos/civil?limit=2&offset=1');
+    const pag = await api.listar('civil', {}, 2, 1);
     expect(pag.body.total).toBe(3);
     expect(pag.body.items.map((p: { radicado: string }) => p.radicado)).toEqual(['A 2', 'A 3']);
-    expect((await api.get('/procesos/civil?limit=-1')).status).toBe(400);
+    expect((await api.listar('civil', {}, -1)).status).toBe(400);
   });
 });
 
 describe('autenticación y propiedad', () => {
-  let otro: ReturnType<typeof clienteAutenticado>;
-  let otroId: number;
+  let otro: Navegador;
+  let otroId: string;
   beforeEach(async () => {
-    otro = clienteAutenticado(app, await registrarUsuario(app, 'luis@example.com'));
-    otroId = (db.prepare("SELECT id FROM users WHERE email = 'luis@example.com'").get() as { id: number }).id;
+    otroId = await crearUsuario(db, 'luis@example.com');
+    otro = navegador(db, otroId);
   });
-  const miId = () => (db.prepare("SELECT id FROM users WHERE email = 'ana@example.com'").get() as { id: number }).id;
+  const miId = () => anaId;
 
-  it('401: todos los endpoints de /procesos exigen token', async () => {
-    const sin = (m: 'get' | 'post' | 'put' | 'delete', url: string) => request(app)[m](url);
+  it('401: todos los endpoints de la API exigen token, y un token inválido no da acceso', async () => {
     for (const [m, url] of [
-      ['get', '/procesos'],
-      ['get', '/procesos/civil'],
-      ['get', '/procesos/civil/X'],
-      ['post', '/procesos/civil'],
+      ['get', '/procesos/exportar'],
       ['post', '/procesos/importar'],
-      ['put', '/procesos/civil/X'],
-      ['delete', '/procesos/civil/X'],
-      ['delete', '/procesos/civil'],
+      ['get', '/procesos/civil/X/informe-secretarial'],
+      ['post', '/procesos/civil/X/oficio'],
     ] as const) {
-      expect((await sin(m, url)).status, `${m} ${url}`).toBe(401);
+      expect((await request(app)[m](url)).status, `${m} ${url}`).toBe(401);
     }
-    // /health y /auth siguen públicos
+    // Un token falso llega a la base, que lo rechaza (en producción, Supabase valida firma y caducidad).
+    await api.crear('civil', { radicado: 'X' });
+    const falso = clienteAutenticado(app, 'no-es-un-jwt');
+    expect((await falso.get('/procesos/exportar')).status).toBe(401);
+    expect((await falso.get('/procesos/civil/X/informe-secretarial')).status).toBe(401);
+    expect((await falso.post('/procesos/civil/X/oficio').send({ asunto: 'a', contenido: 'b' })).status).toBe(401);
+    // /health sigue público
     expect((await request(app).get('/health')).status).toBe(200);
   });
 
+  it('una cuenta pendiente no puede importar ni descargar (403 antes de leer el archivo)', async () => {
+    const pendiente = clienteAutenticado(app, await crearUsuario(db, 'p@example.com', { estado: 'pendiente' }));
+    await api.crear('civil', { radicado: 'M 1' });
+    expect((await pendiente.post('/procesos/importar').attach('archivo', await crearExcel({ civil: [civil('Z 1')] }), 'x.xlsx')).status).toBe(403);
+    expect((await pendiente.get('/procesos/civil/M%201/informe-secretarial')).status).toBe(403);
+    expect((await pendiente.get('/procesos/exportar')).status).toBe(403);
+    expect((await api.listar('civil')).body.total).toBe(1);
+  });
+
   it('asocia al usuario autenticado los procesos creados individualmente y por Excel', async () => {
-    const creado = await api.post('/procesos/civil').send({ radicado: 'M 1' });
+    const creado = await api.crear('civil', { radicado: 'M 1' });
     expect(creado.body.user_id).toBe(miId());
 
     await importar(await crearExcel({ penal: [penal('P 1')] }));
-    expect((await api.get('/procesos/penal/P%201')).body.user_id).toBe(miId());
+    expect((await api.obtener('penal', 'P 1')).body.user_id).toBe(miId());
 
-    const deOtro = await otro.post('/procesos/civil').send({ radicado: 'L 1' });
+    const deOtro = await otro.crear('civil', { radicado: 'L 1' });
     expect(deOtro.body.user_id).toBe(otroId);
   });
 
   it('403 al eliminar un proceso ajeno; el dueño sí puede', async () => {
-    await api.post('/procesos/civil').send({ radicado: 'M 1' });
+    await api.crear('civil', { radicado: 'M 1' });
 
-    const res = await otro.delete('/procesos/civil/M%201');
+    const res = await otro.eliminar('civil', 'M 1');
     expect(res.status).toBe(403);
-    expect((await api.get('/procesos/civil/M%201')).status).toBe(200);
+    expect((await api.obtener('civil', 'M 1')).status).toBe(200);
 
-    expect((await api.delete('/procesos/civil/M%201')).status).toBe(204);
+    expect((await api.eliminar('civil', 'M 1')).status).toBe(204);
   });
 
   it('403 en eliminación masiva si alguno es ajeno, sin borrar nada', async () => {
-    await api.post('/procesos/civil').send({ radicado: 'M 1' });
-    await otro.post('/procesos/civil').send({ radicado: 'L 1' });
+    await api.crear('civil', { radicado: 'M 1' });
+    await otro.crear('civil', { radicado: 'L 1' });
 
-    const res = await api.delete('/procesos/civil').send({ radicados: ['M 1', 'L 1'] });
+    const res = await api.eliminarVarios('civil', ['M 1', 'L 1']);
     expect(res.status).toBe(403);
-    expect((await api.get('/procesos/civil')).body.total).toBe(2);
+    expect((await api.listar('civil')).body.total).toBe(2);
   });
 
   it('403 en importación modo eliminar con radicados ajenos, sin borrar nada', async () => {
-    await api.post('/procesos/civil').send({ radicado: 'A 1' });
-    await otro.post('/procesos/civil').send({ radicado: 'A 2' });
+    await api.crear('civil', { radicado: 'A 1' });
+    await otro.crear('civil', { radicado: 'A 2' });
 
     const res = await importar(await crearExcel({ civil: [civil('A 1'), civil('A 2')] }), 'eliminar');
     expect(res.status).toBe(403);
-    expect((await api.get('/procesos/civil')).body.total).toBe(2);
+    expect((await api.listar('civil')).body.total).toBe(2);
   });
 
   it('sync solo elimina procesos propios y respeta los ajenos', async () => {
-    await api.post('/procesos/civil').send({ radicado: 'M 1' });
-    await api.post('/procesos/civil').send({ radicado: 'M 2' });
-    await otro.post('/procesos/civil').send({ radicado: 'L 1' });
+    await api.crear('civil', { radicado: 'M 1' });
+    await api.crear('civil', { radicado: 'M 2' });
+    await otro.crear('civil', { radicado: 'L 1' });
 
     const res = await importar(await crearExcel({ civil: [civil('M 1')] }), 'sync');
     expect(res.body).toMatchObject({ eliminados: 1 });
-    const radicados = (await api.get('/procesos/civil')).body.items.map((p: { radicado: string }) => p.radicado);
+    const radicados = (await api.listar('civil')).body.items.map((p: { radicado: string }) => p.radicado);
     expect(radicados).toEqual(['L 1', 'M 1']);
   });
 
   it('modificar un proceso no cambia su propietario', async () => {
-    await api.post('/procesos/civil').send({ radicado: 'M 1' });
+    await api.crear('civil', { radicado: 'M 1' });
     await importar(await crearExcel({ civil: [civil('M 1', 'Despacho')] }));
-    const p = await api.get('/procesos/civil/M%201');
+    const p = await api.obtener('civil', 'M 1');
     expect(p.body).toMatchObject({ estado: 'Despacho', user_id: miId() });
   });
 });
@@ -321,13 +334,13 @@ describe('autenticación y propiedad', () => {
 const REAL = resolve(process.cwd(), 'TABLA REGISTROS APP nueva.xlsx');
 describe.skipIf(!existsSync(REAL))('Excel real', () => {
   it('importa las tres hojas sin errores de formato', async () => {
-    const res = await api.post('/procesos/importar').attach('archivo', REAL);
+    const res = await http.post('/procesos/importar').attach('archivo', REAL);
     expect(res.status).toBe(200);
     expect(res.body.hojas).toEqual(['civil', 'penal', 'tutela']);
     expect(res.body.creados).toBeGreaterThan(0);
     expect(res.body.errores).toEqual([]);
     for (const t of ['civil', 'penal', 'tutela']) {
-      expect((await api.get(`/procesos/${t}`)).body.total).toBeGreaterThan(0);
+      expect((await api.listar(t)).body.total).toBeGreaterThan(0);
     }
   });
 });
