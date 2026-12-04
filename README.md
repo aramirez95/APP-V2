@@ -89,5 +89,6 @@ Además de los respaldos de Supabase, `npm run respaldar` exporta perfiles, cuen
 ## Documentación
 - [docs/API.md](docs/API.md): Supabase (Auth, RLS, RPC) y API Express.
 - [docs/MIGRACION-API.md](docs/MIGRACION-API.md): Excel y Word en el navegador, y cómo volver a la API.
+- [docs/DESPLIEGUE-CDMON.md](docs/DESPLIEGUE-CDMON.md): publicar solo los archivos estáticos en un hosting como cdmon (sin API).
 - [docs/MIGRACION-SUPABASE.md](docs/MIGRACION-SUPABASE.md): migración desde la versión con SQLite y autenticación propia.
 - [docs/DESPLIEGUE.md](docs/DESPLIEGUE.md): servidor Windows 11.
