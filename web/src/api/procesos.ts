@@ -1,19 +1,15 @@
 import { ApiError, descargar, request, rpc } from './client';
 import type { Filtros, ListaProcesos, ModoImportacion, Proceso, ResultadoImportacion } from './types';
 import type { Tipo } from '../lib/tipos';
+import { filtrosRpc } from './filtros';
+import * as navegador from './documentos';
 
-// Datos: directamente con Supabase (funciones SQL con RLS). Excel y Word: API Express con el token.
+// Datos: directamente con Supabase (funciones SQL con RLS).
+// Excel y Word: por defecto se generan en el navegador (./documentos). Con VITE_DOCUMENTOS=api se vuelve a la
+// API Express con el token del usuario (rollback; ver docs/MIGRACION-API.md). El modo se lee en cada llamada.
+const viaApi = () => import.meta.env.VITE_DOCUMENTOS === 'api';
 
-/** Filtros tal como los esperan las RPC (buscar_procesos, resumen_procesos, procesos_por_anio). */
-export function filtrosRpc(filtros: Filtros): Record<string, string | boolean> {
-  const f: Record<string, string | boolean> = {};
-  for (const campo of ['radicado', 'nombre', 'identificacion', 'jurisdiccion', 'clasificacion', 'estado'] as const) {
-    const v = filtros[campo].trim();
-    if (v !== '') f[campo] = v;
-  }
-  if (filtros.mios) f.mios = true;
-  return f;
-}
+export { filtrosRpc };
 
 export async function listarProcesos(
   tipo: Tipo,
@@ -49,6 +45,7 @@ export async function eliminarProceso(tipo: Tipo, radicado: string): Promise<voi
 }
 
 export function importarExcel(token: string, archivo: File, modo: ModoImportacion) {
+  if (!viaApi()) return navegador.importarDesdeExcel(archivo, modo);
   const body = new FormData();
   body.append('archivo', archivo);
   return request<ResultadoImportacion>(`/procesos/importar?modo=${modo}`, { method: 'POST', body, token });
@@ -58,23 +55,28 @@ const ruta = (tipo: Tipo, radicado: string) => `/procesos/${tipo}/${encodeURICom
 
 /** Descarga el informe secretarial (.docx) del proceso. */
 export const descargarInformeSecretarial = (token: string, tipo: Tipo, radicado: string) =>
-  descargar(`${ruta(tipo, radicado)}/informe-secretarial`, token, `informe-secretarial-${radicado.replace(/[^\w-]+/g, '_')}.docx`);
+  !viaApi()
+    ? navegador.informeSecretarial(tipo, radicado)
+    : descargar(
+        `${ruta(tipo, radicado)}/informe-secretarial`,
+        token,
+        `informe-secretarial-${radicado.replace(/[^\w-]+/g, '_')}.docx`,
+      );
 
-export interface DatosOficio {
-  numero: string;
-  asunto: string;
-  contenido: string;
-}
+export type DatosOficio = navegador.DatosOficio;
 
 /** Genera y descarga el oficio (.docx) de un proceso civil con el asunto y el contenido indicados. */
 export const descargarOficio = (token: string, radicado: string, datos: DatosOficio) =>
-  descargar(`${ruta('civil', radicado)}/oficio`, token, `oficio-${radicado.replace(/[^\w-]+/g, '_')}.docx`, {
-    method: 'POST',
-    body: datos,
-  });
+  !viaApi()
+    ? navegador.oficioCivil(radicado, datos)
+    : descargar(`${ruta('civil', radicado)}/oficio`, token, `oficio-${radicado.replace(/[^\w-]+/g, '_')}.docx`, {
+        method: 'POST',
+        body: datos,
+      });
 
 /** Descarga en Excel los procesos con los filtros actuales (un solo tipo o todos). */
 export function exportarExcel(token: string, filtros: Filtros, tipo?: Tipo) {
+  if (!viaApi()) return navegador.exportarAExcel(filtros, tipo);
   const p = new URLSearchParams();
   for (const campo of ['radicado', 'nombre', 'identificacion', 'jurisdiccion', 'clasificacion', 'estado'] as const) {
     const v = filtros[campo].trim();

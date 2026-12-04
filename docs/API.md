@@ -3,7 +3,7 @@
 LBS tiene dos superficies:
 
 1. **Supabase** (desde el navegador con `supabase-js`): cuentas con **Supabase Auth**, y datos con **funciones RPC** y lecturas de tablas. Todo pasa por las políticas **RLS** de [supabase/schema.sql](../supabase/schema.sql).
-2. **API Express** (este repositorio): solo lo que necesita un servidor, es decir importar y exportar Excel y generar documentos Word. Recibe el token de Supabase del usuario y consulta la base **con ese token**, así que tiene exactamente sus permisos.
+2. **API Express** (este repositorio, *opcional desde la migración*): importar y exportar Excel y generar documentos Word. **Por defecto esas operaciones ya se hacen en el navegador** ([MIGRACION-API.md](MIGRACION-API.md)); la API se conserva para poder volver atrás (`VITE_DOCUMENTOS=api`). Recibe el token de Supabase del usuario y consulta la base **con ese token**, así que tiene exactamente sus permisos.
 
 **Tipos de proceso:** `civil`, `penal`, `tutela`.
 

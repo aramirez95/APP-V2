@@ -9,7 +9,8 @@ SPA (React 19 + Vite) con **Supabase** (Auth + PostgreSQL con RLS) y una API peq
 | **Supabase Auth** | Registro, inicio de sesión y sesiones (`signUp`, `signInWithPassword`, `onAuthStateChange`). |
 | **Supabase Postgres** | Datos y reglas de negocio: tablas, políticas RLS y funciones RPC en [supabase/schema.sql](supabase/schema.sql). |
 | **Frontend** (`web/`) | Habla directamente con Supabase mediante `supabase-js`, usando solo la clave pública. |
-| **API Express** (`src/`) | Solo importa y exporta Excel y genera Word (Informe secretarial, Oficio). Consulta Supabase con el token del usuario, así que tiene sus mismos permisos. También puede servir el frontend compilado. |
+| **Excel y Word** (`web/src/lib/documentos/`) | Importar y exportar Excel y generar Word (Informe secretarial, Oficio) se hace **en el navegador**: no hace falta ningún servidor propio. Ver [docs/MIGRACION-API.md](docs/MIGRACION-API.md). |
+| **API Express** (`src/`, *opcional*) | Hacía lo anterior en un servidor. Se conserva para poder volver atrás (`VITE_DOCUMENTOS=api`) y es lo único que sirve si se quiere ese modo. Consulta Supabase con el token del usuario, así que tiene sus mismos permisos. |
 
 La seguridad no depende del frontend. Las políticas RLS impiden ver datos sin una cuenta aprobada y modificar procesos ajenos, aunque alguien use la API REST de Supabase directamente. Las pruebas de [tests/rls.test.ts](tests/rls.test.ts) lo verifican. Detalles en [docs/API.md](docs/API.md).
 
@@ -41,7 +42,8 @@ cd web && npm install  # frontend
    | Variable | Descripción |
    |---|---|
    | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` | Proyecto y clave **pública**. Nunca la `service_role`. |
-   | `VITE_API_URL` | URL de la API Express (vacío = mismo origen) |
+   | `VITE_DOCUMENTOS` | `navegador` (por defecto): Excel y Word en el navegador. `api`: usa la API Express (rollback) |
+   | `VITE_API_URL` | Solo con `VITE_DOCUMENTOS=api`: URL de la API Express (vacío = mismo origen) |
 
 4. **Supabase Auth:** en Authentication → Providers → Email decide si exiges confirmar el email. La app funciona de las dos formas. En URL Configuration pon la dirección de la app como *Site URL*.
 
@@ -86,5 +88,6 @@ Además de los respaldos de Supabase, `npm run respaldar` exporta perfiles, cuen
 
 ## Documentación
 - [docs/API.md](docs/API.md): Supabase (Auth, RLS, RPC) y API Express.
+- [docs/MIGRACION-API.md](docs/MIGRACION-API.md): Excel y Word en el navegador, y cómo volver a la API.
 - [docs/MIGRACION-SUPABASE.md](docs/MIGRACION-SUPABASE.md): migración desde la versión con SQLite y autenticación propia.
 - [docs/DESPLIEGUE.md](docs/DESPLIEGUE.md): servidor Windows 11.

@@ -1,0 +1,119 @@
+import type { Tipo } from '../lib/tipos';
+import { TIPOS } from '../lib/tipos';
+import { MIME_EXCEL, MIME_WORD, guardarArchivo, nombreSeguro } from '../lib/documentos/archivo';
+import { cargarPlantilla } from '../lib/documentos/plantillas';
+import { ApiError, rpc } from './client';
+import { filtrosRpc } from './filtros';
+import type { Filtros, ModoImportacion, Proceso, ResultadoImportacion } from './types';
+
+// Excel y Word generados EN EL NAVEGADOR (modo por defecto). Los datos siguen yendo directamente a Supabase
+// (funciones SQL con RLS); no interviene ningún servidor propio. Las librerías pesadas (ExcelJS, JSZip)
+// se cargan al primer uso, para no aumentar el peso del tablero.
+// Para volver a usar la API Express: compilar con VITE_DOCUMENTOS=api (ver docs/MIGRACION-API.md).
+
+const PAGINA_EXPORTACION = 200;
+const MAX_EXCEL_BYTES = 20 * 1024 * 1024;
+const MAX_ASUNTO = 300;
+const MAX_CONTENIDO = 10_000;
+const MAX_NUMERO_OFICIO = 30;
+
+const normalizar = (radicado: string) => radicado.trim().replace(/\s+/g, ' ');
+
+async function obtener(tipo: Tipo, radicado: string): Promise<Proceso> {
+  const proceso = await rpc<Proceso | null>('obtener_proceso', { p_tipo: tipo, p_radicado: normalizar(radicado) });
+  if (!proceso) throw new ApiError(404, 'Proceso no encontrado');
+  return proceso;
+}
+
+export async function informeSecretarial(tipo: Tipo, radicado: string): Promise<void> {
+  const proceso = await obtener(tipo, radicado);
+  const [{ generarInformeSecretarial }, plantilla] = await Promise.all([
+    import('../lib/documentos/informe'),
+    cargarPlantilla('informe-secretarial.docx'),
+  ]);
+  const bytes = await generarInformeSecretarial(proceso, plantilla);
+  guardarArchivo(bytes, `informe-secretarial-${nombreSeguro(proceso.radicado)}.docx`, MIME_WORD);
+}
+
+export interface DatosOficio {
+  numero: string;
+  asunto: string;
+  contenido: string;
+}
+
+/** Mismos requisitos que antes aplicaba la API: asunto y contenido obligatorios, con sus máximos. */
+export function validarOficio(d: DatosOficio): DatosOficio {
+  const texto = (valor: unknown, campo: string, max: number, obligatorio: boolean): string => {
+    const t = typeof valor === 'string' ? valor.trim() : '';
+    if (t === '') {
+      if (obligatorio) throw new ApiError(400, `"${campo}" es obligatorio`);
+      return '';
+    }
+    if (t.length > max) throw new ApiError(400, `"${campo}" no puede superar ${max} caracteres`);
+    return t;
+  };
+  return {
+    numero: texto(d.numero, 'numero', MAX_NUMERO_OFICIO, false),
+    asunto: texto(d.asunto, 'asunto', MAX_ASUNTO, true),
+    contenido: texto(d.contenido, 'contenido', MAX_CONTENIDO, true),
+  };
+}
+
+export async function oficioCivil(radicado: string, datos: DatosOficio): Promise<void> {
+  const d = validarOficio(datos);
+  const proceso = await obtener('civil', radicado);
+  const [{ generarOficioCivil }, plantilla] = await Promise.all([
+    import('../lib/documentos/oficio'),
+    cargarPlantilla('oficio-civil.docx'),
+  ]);
+  const bytes = await generarOficioCivil(proceso, d, plantilla);
+  guardarArchivo(
+    bytes,
+    `oficio-${nombreSeguro(d.numero || 'sin-numero')}-${nombreSeguro(proceso.radicado)}.docx`,
+    MIME_WORD,
+  );
+}
+
+/** Exporta a Excel (un tipo o todos) lo que muestran los filtros, con el mismo formato que la importación. */
+export async function exportarAExcel(filtros: Filtros, tipo?: Tipo): Promise<void> {
+  const f = filtrosRpc(filtros);
+  const porTipo: Partial<Record<Tipo, Proceso[]>> = {};
+  for (const t of tipo ? [tipo] : TIPOS) {
+    // buscar_procesos devuelve como máximo 200 por llamada: se piden páginas hasta completar el total.
+    const items: Proceso[] = [];
+    for (;;) {
+      const r = await rpc<{ total: number; items: Proceso[] }>('buscar_procesos', {
+        p_tipo: t,
+        p_filtros: f,
+        p_limit: PAGINA_EXPORTACION,
+        p_offset: items.length,
+      });
+      items.push(...r.items);
+      if (r.items.length === 0 || items.length >= r.total) break;
+    }
+    porTipo[t] = items;
+  }
+  const { generarExcel } = await import('../lib/documentos/excel');
+  guardarArchivo(await generarExcel(porTipo), `procesos-${tipo ?? 'todos'}.xlsx`, MIME_EXCEL);
+}
+
+/** Lee el Excel en el navegador y lo guarda con importar_procesos (todo o nada; la base valida y comprueba propiedad). */
+export async function importarDesdeExcel(archivo: File, modo: ModoImportacion): Promise<ResultadoImportacion> {
+  if (archivo.size > MAX_EXCEL_BYTES) throw new ApiError(413, 'El archivo supera el máximo de 20 MB');
+  const { leerExcel } = await import('../lib/documentos/excel');
+  let leido;
+  try {
+    leido = await leerExcel(await archivo.arrayBuffer());
+  } catch {
+    throw new ApiError(400, 'El archivo no es un Excel (.xlsx) válido');
+  }
+  if (leido.tiposPresentes.length === 0) {
+    throw new ApiError(400, 'El Excel no contiene hojas reconocibles (CIVIL, GARANTIAS Y CONOCIMIENTO, TUTELAS)');
+  }
+  const resumen = await rpc<{ creados: number; actualizados: number; eliminados: number }>('importar_procesos', {
+    p_procesos: leido.procesos,
+    p_tipos: leido.tiposPresentes,
+    p_modo: modo,
+  });
+  return { modo, hojas: leido.tiposPresentes, ...resumen, errores: leido.errores };
+}

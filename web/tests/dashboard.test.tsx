@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
 import { AuthProvider } from '../src/auth/AuthContext';
 import { CLAVE_SESION, USUARIO, args, conSesion, errorPg, esRpc, instalarApi, procesoEjemplo, type Llamada } from './mockApi';
@@ -304,6 +304,7 @@ describe('indicadores y gráficos', () => {
   });
 
   it('exporta a Excel con los filtros y el tipo elegidos', async () => {
+    vi.stubEnv('VITE_DOCUMENTOS', 'api'); // modo API (rollback): ver tests/documentos-navegador.test.tsx para el modo por defecto
     URL.createObjectURL = () => 'blob:excel';
     URL.revokeObjectURL = () => {};
     const { llamadas } = instalarApi((l) => (l.ruta === '/procesos/exportar' ? { status: 200, body: {} } : undefined));
@@ -351,6 +352,7 @@ describe('carga masiva', () => {
     fireEvent.change(screen.getByLabelText('Archivo Excel (.xlsx)'), { target: { files: [archivo()] } });
 
   it('envía el archivo como multipart con el modo y muestra el resumen', async () => {
+    vi.stubEnv('VITE_DOCUMENTOS', 'api'); // modo API (rollback): ver tests/documentos-navegador.test.tsx para el modo por defecto
     const { llamadas } = instalarApi((l) =>
       l.ruta === '/procesos/importar'
         ? {
@@ -395,6 +397,7 @@ describe('carga masiva', () => {
   });
 
   it('muestra el error del servidor (403) sin mostrar resumen', async () => {
+    vi.stubEnv('VITE_DOCUMENTOS', 'api'); // modo API (rollback): ver tests/documentos-navegador.test.tsx para el modo por defecto
     instalarApi((l) =>
       l.ruta === '/procesos/importar'
         ? { status: 403, body: { error: 'No puedes modificar el proceso X: pertenece a otro usuario' } }
@@ -409,6 +412,7 @@ describe('carga masiva', () => {
   });
 
   it('recarga los listados tras importar', async () => {
+    vi.stubEnv('VITE_DOCUMENTOS', 'api'); // modo API (rollback): ver tests/documentos-navegador.test.tsx para el modo por defecto
     const { llamadas } = instalarApi((l) =>
       l.ruta === '/procesos/importar'
         ? { status: 200, body: { modo: 'upsert', hojas: ['civil'], creados: 1, actualizados: 0, eliminados: 0, errores: [] } }
@@ -553,6 +557,7 @@ describe('errores visibles para el usuario', () => {
   });
 
   it('muestra el aviso de archivo demasiado grande al importar', async () => {
+    vi.stubEnv('VITE_DOCUMENTOS', 'api'); // modo API (rollback): ver tests/documentos-navegador.test.tsx para el modo por defecto
     instalarApi((l) =>
       l.ruta === '/procesos/importar'
         ? { status: 413, body: { error: 'El archivo supera el máximo de 20 MB' } }
@@ -568,6 +573,7 @@ describe('errores visibles para el usuario', () => {
   });
 
   it('un error de red durante la importación se explica sin mostrar éxito', async () => {
+    vi.stubEnv('VITE_DOCUMENTOS', 'api'); // modo API (rollback): ver tests/documentos-navegador.test.tsx para el modo por defecto
     const { fetchMock } = instalarApi();
     await montar();
     fireEvent.click(await screen.findByRole('button', { name: 'Carga masiva (Excel)' }));

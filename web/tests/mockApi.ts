@@ -63,7 +63,8 @@ export interface Llamada {
   api: boolean;
 }
 
-export type Resultado = { status: number; body: unknown };
+/** `binario`: respuesta con bytes (p. ej. una plantilla .docx) en vez de JSON. */
+export type Resultado = { status: number; body: unknown; binario?: Uint8Array };
 export type Handler = (llamada: Llamada) => Resultado | undefined;
 
 /** Error de una función SQL tal como lo devuelve PostgREST (PT403 → 403…). */
@@ -110,7 +111,8 @@ export function instalarApi(...handlers: Handler[]) {
   const llamadas: Llamada[] = [];
   const fetchMock = vi.fn(async (entrada: RequestInfo | URL, init: RequestInit = {}) => {
     const url = typeof entrada === 'string' ? entrada : entrada instanceof URL ? entrada.href : entrada.url;
-    const u = new URL(url);
+    // Las rutas relativas (p. ej. /plantillas/…, servidas junto a la app) se resuelven contra el origen de la app.
+    const u = new URL(url, 'http://localhost');
     const headers = Object.fromEntries([...new Headers(init.headers).entries()]);
     const rpc = u.pathname.match(/^\/rest\/v1\/rpc\/(\w+)$/)?.[1];
     const llamada: Llamada = {
@@ -124,6 +126,7 @@ export function instalarApi(...handlers: Handler[]) {
     };
     llamadas.push(llamada);
     const r = handlers.map((h) => h(llamada)).find((x) => x !== undefined) ?? porDefecto(llamada);
+    if (r.binario) return new Response(r.binario as BodyInit, { status: r.status });
     const cuerpo = r.status === 204 || r.body === undefined ? null : JSON.stringify(r.body);
     return new Response(cuerpo, { status: r.status, headers: { 'Content-Type': 'application/json' } });
   });

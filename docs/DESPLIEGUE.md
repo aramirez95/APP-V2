@@ -1,5 +1,7 @@
 # Guía de despliegue – LBS en Windows 11
 
+> **Novedad:** desde la migración de [MIGRACION-API.md](MIGRACION-API.md), el Excel y los Word se generan en el navegador, así que **la API de Node (servicio `LBS-API`, `/api` en Caddy, `CORS_ORIGIN`, `VITE_API_URL`) ya no es necesaria** con la configuración por defecto: basta servir los archivos de `web\dist` y tener Supabase. Esta guía describe el despliegue completo con API, que sigue siendo válido y es el que hay que usar para volver atrás (`VITE_DOCUMENTOS=api`).
+
 Esta guía describe cómo usar un equipo con **Windows 11** como servidor de LBS. Los pasos de compilación, arranque de la API y el script de respaldo se probaron en local (macOS); los comandos específicos de Windows (servicios, firewall, tareas programadas, Caddy) son la receta estándar y deben validarse en tu equipo.
 
 ## 1. Arquitectura

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
 import { AuthProvider } from '../src/auth/AuthContext';
 import { args, conSesion, errorPg, esRpc, instalarApi, procesoEjemplo, type Handler, type Llamada } from './mockApi';
@@ -298,6 +298,7 @@ describe('modificación', () => {
 
 describe('informe secretarial', () => {
   it('descarga el .docx del proceso desde el listado, también si es de otro usuario', async () => {
+    vi.stubEnv('VITE_DOCUMENTOS', 'api'); // modo API (rollback): ver tests/documentos-navegador.test.tsx para el modo por defecto
     URL.createObjectURL = () => 'blob:informe';
     URL.revokeObjectURL = () => {};
     const { llamadas } = instalarApi(lista('civil', [procesoEjemplo('2587 0001', { user_id: OTRO })]),
@@ -324,6 +325,7 @@ describe('oficio', () => {
   const listaCivil: Handler = lista('civil', [procesoEjemplo('2587 0001')]);
 
   it('pide asunto y contenido y no genera nada hasta tenerlos', async () => {
+    vi.stubEnv('VITE_DOCUMENTOS', 'api'); // modo API (rollback): ver tests/documentos-navegador.test.tsx para el modo por defecto
     URL.createObjectURL = () => 'blob:oficio';
     URL.revokeObjectURL = () => {};
     const { llamadas } = instalarApi((l) => (ruta(l).endsWith('/oficio') ? { status: 200, body: {} } : undefined), listaCivil);
