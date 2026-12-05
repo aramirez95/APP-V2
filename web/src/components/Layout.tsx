@@ -168,13 +168,15 @@ export function Layout() {
                 </p>
               </div>
             </details>
-            <span className="avatar" aria-hidden="true">
-              {iniciales(user?.nombre ?? '')}
-            </span>
-            <span className="usuario">
-              <span className="usuario-nombre">{user?.nombre}</span>
-              <span className="usuario-rol">{esAdmin ? 'Administrador' : 'Usuario'}</span>
-            </span>
+            <Link to="/cuenta" className="cuenta-enlace" title="Mi cuenta: cambiar contraseña" aria-label="Mi cuenta">
+              <span className="avatar" aria-hidden="true">
+                {iniciales(user?.nombre ?? '')}
+              </span>
+              <span className="usuario">
+                <span className="usuario-nombre">{user?.nombre}</span>
+                <span className="usuario-rol">{esAdmin ? 'Administrador' : 'Usuario'}</span>
+              </span>
+            </Link>
             <button type="button" className="boton-salir" onClick={() => cerrarSesion()} title="Cerrar sesión">
               <Icono nombre="salir" tamano={18} />
               <span>Cerrar sesión</span>

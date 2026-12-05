@@ -1077,3 +1077,22 @@ tbody tr.fila-seleccionada td { background: color-mix(in srgb, var(--coral) 10%,
 }
 .kpi-inactivo { opacity: 0.45; }
 .kpis[aria-busy='true'], .paneles[aria-busy='true'] { opacity: 0.7; transition: opacity 150ms ease; }
+
+/* ----------------------------------------------------------------- mi cuenta */
+.cuenta-enlace { display: inline-flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; border-radius: var(--radio); }
+.cuenta-enlace:hover .usuario-nombre { text-decoration: underline; }
+.cuenta-enlace:focus-visible { outline: 2px solid var(--acento); outline-offset: 3px; }
+.form-cuenta { display: grid; gap: 14px; max-width: 380px; }
+.form-cuenta label { display: grid; gap: 4px; font-weight: 600; font-size: 0.9rem; }
+.form-cuenta input {
+  height: 38px;
+  padding: 0 10px;
+  font: inherit;
+  font-weight: 400;
+  color: var(--tinta);
+  background: var(--hoja);
+  border: 1px solid var(--linea-fuerte);
+  border-radius: var(--radio);
+}
+.form-cuenta input:focus-visible { outline: 2px solid var(--acento); outline-offset: 0; border-color: var(--acento); }
+.form-cuenta .ayuda { margin: 0; font-weight: 400; }

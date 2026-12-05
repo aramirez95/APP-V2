@@ -38,6 +38,8 @@ function errorDeAuth(error: AuthError): Error {
     case 'user_already_exists':
     case 'email_exists':
       return new ApiError(409, 'El email ya está registrado');
+    case 'same_password':
+      return new ApiError(400, 'La contraseña nueva debe ser distinta de la actual');
     case 'weak_password':
       return new ApiError(400, 'La contraseña es demasiado débil; usa una más larga o variada');
     case 'over_request_rate_limit':
@@ -86,4 +88,18 @@ export async function register(nombre: string, email: string, password: string):
 
 export async function cerrarSesionSupabase(): Promise<void> {
   await supabase.auth.signOut({ scope: 'local' });
+}
+
+/**
+ * Cambia la contraseña de la cuenta con sesión abierta. Pide la actual: se comprueba iniciando sesión de nuevo
+ * (así también cuenta como "reciente" si Supabase exige un inicio de sesión reciente para cambiarla).
+ */
+export async function cambiarContrasena(email: string, actual: string, nueva: string): Promise<void> {
+  const { error: errorActual } = await supabase.auth.signInWithPassword({ email, password: actual });
+  if (errorActual) {
+    const e = errorDeAuth(errorActual);
+    throw e instanceof ApiError && e.status === 401 ? new ApiError(400, 'La contraseña actual no es correcta') : e;
+  }
+  const { error } = await supabase.auth.updateUser({ password: nueva });
+  if (error) throw errorDeAuth(error);
 }

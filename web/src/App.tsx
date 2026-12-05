@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { PublicOnly, RequireAuth, RequireSuperadmin } from './auth/RouteGuards';
 import { Layout } from './components/Layout';
+import { CuentaPage } from './pages/CuentaPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { LoginPage } from './pages/LoginPage';
 import { ProcesoEditarPage } from './pages/ProcesoEditarPage';
@@ -17,6 +18,7 @@ export function App() {
       </Route>
       <Route element={<RequireAuth />}>
         <Route element={<Layout />}>
+          <Route path="/cuenta" element={<CuentaPage />} />
           <Route path="/tablero" element={<DashboardPage />} />
           <Route path="/registros/:tipo/nuevo" element={<ProcesoNuevoPage />} />
           <Route path="/registros/:tipo/:radicado/editar" element={<ProcesoEditarPage />} />
