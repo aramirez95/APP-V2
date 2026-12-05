@@ -144,6 +144,33 @@ describe('usuarios (superadmin)', () => {
     expect(screen.queryByRole('button', { name: `Bloquear a ${ADMIN.email}` })).not.toBeInTheDocument();
   });
 
+  it('restablece la contraseña de una cuenta: valida el largo, genera una clave y la envía', async () => {
+    conSesion(ADMIN);
+    const aprobado = { ...pendiente, estado: 'aprobado' };
+    const { llamadas } = instalarApi((l) => {
+      if (l.ruta === '/rest/v1/profiles' && !l.url.includes('id=eq.')) return { status: 200, body: [ADMIN_FILA, aprobado] };
+      if (esRpc(l, 'restablecer_contrasena')) return { status: 200, body: null };
+    });
+    await montar('/usuarios');
+    // Nunca se ofrece sobre una cuenta administradora (ni la propia).
+    await screen.findByText('luis@example.com');
+    expect(screen.queryByRole('button', { name: 'Restablecer contraseña de ana@example.com' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Restablecer contraseña de luis@example.com' }));
+    const campo = screen.getByLabelText('Nueva contraseña de Luis');
+    const enviar = screen.getByRole('button', { name: 'Restablecer' });
+    fireEvent.change(campo, { target: { value: 'corta' } });
+    expect(enviar).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Generar' }));
+    const generada = (campo as HTMLInputElement).value;
+    expect(generada).toMatch(/^[A-Za-z2-9]{12}$/);
+    expect(campo).toHaveAttribute('type', 'text');
+    fireEvent.click(enviar);
+    expect(await screen.findByText(/Contraseña de Luis restablecida/)).toBeInTheDocument();
+    const llamada = llamadas.find((l) => esRpc(l, 'restablecer_contrasena'));
+    expect(llamada && args(llamada)).toEqual({ p_id: pendiente.id, p_clave: generada });
+    expect(screen.queryByLabelText('Nueva contraseña de Luis')).not.toBeInTheDocument();
+  });
+
   it('reasigna todos los procesos de una cuenta a otra aprobada', async () => {
     conSesion(ADMIN);
     const bloqueado = { ...pendiente, estado: 'bloqueado' };

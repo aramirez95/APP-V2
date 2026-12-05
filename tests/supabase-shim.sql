@@ -9,6 +9,8 @@ end
 $$;
 
 create schema if not exists auth;
+create schema if not exists extensions;
+create extension if not exists pgcrypto schema extensions;
 grant usage on schema auth to anon, authenticated, service_role;
 grant usage on schema public to anon, authenticated, service_role;
 
@@ -47,3 +49,8 @@ create or replace function auth.uid() returns uuid language sql stable as $$
                          nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub'), '')::uuid
 $$;
 grant execute on function auth.uid() to anon, authenticated, service_role;
+
+create table if not exists auth.sessions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade
+);

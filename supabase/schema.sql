@@ -12,7 +12,7 @@
 --     sin dueño (anteriores a la autenticación) los puede modificar cualquier usuario aprobado,
 --     que pasa a ser su dueño.
 --   * Nadie puede editar perfiles directamente: el superadmin cambia estados con
---     cambiar_estado_usuario() (aprobar, rechazar, bloquear) y nombre/rol con actualizar_perfil_usuario() (nunca su propio rol,
+--     cambiar_estado_usuario() (aprobar, rechazar, bloquear), la contraseña con restablecer_contrasena() y nombre/rol con actualizar_perfil_usuario() (nunca su propio rol,
 --     así siempre queda al menos un superadmin). El primero se asigna desde el servidor
 --     (npm run superadmin).
 --   * El rol anon (sin sesión) no tiene acceso a nada.
@@ -780,6 +780,35 @@ begin
 end;
 $$;
 
+/**
+ * Solo superadmin: fija una contraseña nueva a otra cuenta (nunca a un superadmin) y cierra todas sus
+ * sesiones abiertas. Supabase no permite hacerlo desde el navegador sin la clave service_role, que jamás
+ * debe estar en el frontend: se escribe el hash bcrypt (cost 10, como GoTrue) con pgcrypto.
+ */
+create or replace function public.restablecer_contrasena(p_id uuid, p_clave text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare r public.profiles;
+begin
+  if not public.es_superadmin() then
+    raise exception 'Requiere permisos de superadministrador' using errcode = 'PT403';
+  end if;
+  if p_clave is null or char_length(p_clave) < 8 or octet_length(p_clave) > 72 then
+    raise exception 'La contraseña debe tener entre 8 y 72 caracteres' using errcode = 'PT400';
+  end if;
+  select * into r from public.profiles where id = p_id;
+  if not found then
+    raise exception 'Usuario no encontrado' using errcode = 'PT404';
+  end if;
+  if r.rol = 'superadmin' then
+    raise exception 'No se puede restablecer la contraseña de un superadministrador' using errcode = 'PT400';
+  end if;
+  update auth.users
+     set encrypted_password = extensions.crypt(p_clave, extensions.gen_salt('bf', 10)), updated_at = now()
+   where id = p_id;
+  delete from auth.sessions where user_id = p_id;  -- cascada: sus refresh tokens dejan de valer
+end;
+$$;
+
 -- -------------------------------------------------------------------------- reasignación
 
 /** Comprueba que el superadmin reasigna a una cuenta aprobada y marca la transacción (ver fijar_propietario). */
@@ -873,7 +902,7 @@ begin
        or (n.nspname = 'public' and p.proname in (
          'es_aprobado', 'es_superadmin', 'buscar_procesos', 'obtener_proceso', 'guardar_proceso',
          'eliminar_procesos', 'importar_procesos', 'resumen_procesos', 'clasificaciones_procesos',
-         'cambiar_estado_usuario', 'actualizar_perfil_usuario', 'procesos_por_anio',
+         'cambiar_estado_usuario', 'actualizar_perfil_usuario', 'restablecer_contrasena', 'procesos_por_anio',
          'reasignar_procesos', 'reasignar_procesos_de_usuario', 'procesos_por_propietario'))
   loop
     execute format('revoke all on function %s from public, anon, authenticated', f);
@@ -888,6 +917,7 @@ grant execute on function
   public.importar_procesos(jsonb, text[], text), public.resumen_procesos(text[], jsonb), public.clasificaciones_procesos(),
   public.procesos_por_anio(text[], jsonb),
   public.cambiar_estado_usuario(uuid, text), public.actualizar_perfil_usuario(uuid, text, text),
+  public.restablecer_contrasena(uuid, text),
   public.reasignar_procesos(text, text[], uuid), public.reasignar_procesos_de_usuario(uuid, uuid),
   public.procesos_por_propietario(),
   -- Internas que usan las RPC de lectura (SECURITY INVOKER). Las de escritura (guardar, eliminar_varios…)

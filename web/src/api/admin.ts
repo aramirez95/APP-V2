@@ -33,6 +33,10 @@ const ESTADO_DE: Record<AccionCuenta, UsuarioAdmin['estado']> = {
 export const cambiarEstadoUsuario = (id: string, accion: AccionCuenta) =>
   rpc<UsuarioAdmin>('cambiar_estado_usuario', { p_id: id, p_estado: ESTADO_DE[accion] });
 
+/** Solo superadmin: fija una contraseña nueva a una cuenta (no administradora) y cierra sus sesiones. */
+export const restablecerContrasena = (id: string, clave: string) =>
+  rpc<null>('restablecer_contrasena', { p_id: id, p_clave: clave });
+
 /** Solo superadmin: pasa a otra cuenta (aprobada) uno o varios procesos de un tipo. Devuelve cuántos cambiaron. */
 export const reasignarProcesos = (tipo: Tipo, radicados: string[], destino: string) =>
   rpc<number>('reasignar_procesos', { p_tipo: tipo, p_radicados: radicados, p_destino: destino });

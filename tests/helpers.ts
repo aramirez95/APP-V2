@@ -12,7 +12,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /** Postgres embebido (PGlite) con lo mínimo de Supabase (auth, roles) y el esquema real de supabase/schema.sql. */
 export async function openPglite(): Promise<Db> {
   const { PGlite } = await import('@electric-sql/pglite');
-  const pgl = new PGlite();
+  const { pgcrypto } = await import('@electric-sql/pglite/contrib/pgcrypto');
+  const pgl = new PGlite({ extensions: { pgcrypto } });
   type Ejecutor = Pick<InstanceType<typeof PGlite>, 'query' | 'exec'>;
   const sobre = (c: Ejecutor, enTx: boolean): Db => ({
     async query<T>(sql: string, params: unknown[] = []) {

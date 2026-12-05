@@ -5,12 +5,14 @@ import {
   listarUsuarios,
   procesosPorPropietario,
   reasignarProcesosDeUsuario,
+  restablecerContrasena,
   type AccionCuenta,
   type Rol,
   type UsuarioAdmin,
 } from '../api/admin';
 import { ApiError } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { ClaveNueva } from '../components/ClaveNueva';
 import { Reasignar } from '../components/Reasignar';
 import { useApi } from '../hooks/useApi';
 import { mensajeDeCarga } from '../lib/errores';
@@ -41,6 +43,7 @@ export function UsuariosPage() {
   } | null>(null);
   const [bloqueando, setBloqueando] = useState<string | null>(null);
   const [reasignandoDe, setReasignandoDe] = useState<string | null>(null);
+  const [restableciendo, setRestableciendo] = useState<string | null>(null);
 
   async function cambiar(u: UsuarioAdmin, accion: AccionCuenta) {
     setError(null);
@@ -74,6 +77,18 @@ export function UsuariosPage() {
       conteos.recargar();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'No se pudieron reasignar los procesos.');
+    }
+  }
+
+  async function nuevaClave(u: UsuarioAdmin, clave: string) {
+    setError(null);
+    setAviso(null);
+    try {
+      await restablecerContrasena(u.id, clave);
+      setRestableciendo(null);
+      setAviso(`Contraseña de ${u.nombre} restablecida; sus sesiones abiertas se cerraron.`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'No se pudo restablecer la contraseña.');
     }
   }
 
@@ -124,7 +139,7 @@ export function UsuariosPage() {
     <main className="contenido">
       <h1>Usuarios</h1>
       <p className="muted intro">
-        Aprueba las cuentas nuevas, bloquea o desbloquea el acceso y edita el nombre o el rol de cada persona. Si
+        Aprueba las cuentas nuevas, bloquea o desbloquea el acceso, restablece contraseñas y edita el nombre o el rol de cada persona. Si
         alguien deja el despacho, bloquea su cuenta y reasigna sus procesos a otra persona.
       </p>
       {error && (
@@ -316,6 +331,21 @@ export function UsuariosPage() {
                                 >
                                   Editar
                                 </button>
+                                {gestionable && (
+                                  <button
+                                    type="button"
+                                    className="btn-secundario"
+                                    aria-label={`Restablecer contraseña de ${u.email}`}
+                                    aria-expanded={restableciendo === u.id}
+                                    onClick={() => {
+                                      setError(null);
+                                      setAviso(null);
+                                      setRestableciendo(restableciendo === u.id ? null : u.id);
+                                    }}
+                                  >
+                                    Restablecer contraseña
+                                  </button>
+                                )}
                                 {n > 0 && (
                                   <button
                                     type="button"
@@ -337,6 +367,17 @@ export function UsuariosPage() {
                         )}
                       </td>
                     </tr>
+                    {restableciendo === u.id && (
+                      <tr className="fila-panel">
+                        <td colSpan={6}>
+                          <ClaveNueva
+                            nombre={u.nombre}
+                            onGuardar={(c) => nuevaClave(u, c)}
+                            onCancelar={() => setRestableciendo(null)}
+                          />
+                        </td>
+                      </tr>
+                    )}
                     {reasignandoDe === u.id && (
                       <tr className="fila-panel">
                         <td colSpan={6}>

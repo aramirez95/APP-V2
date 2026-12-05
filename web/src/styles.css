@@ -938,6 +938,21 @@ tbody tr.fila-seleccionada td { background: color-mix(in srgb, var(--coral) 10%,
 }
 .barra-seleccion > span { font-weight: 600; margin-right: auto; }
 .reasignar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; width: 100%; }
+.clave-nueva { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; width: 100%; }
+.clave-nueva label { font-weight: 600; font-size: 0.9rem; }
+.clave-nueva input {
+  flex: 1 1 240px;
+  max-width: 320px;
+  height: 36px;
+  padding: 0 10px;
+  font: inherit;
+  color: var(--tinta);
+  background: var(--hoja);
+  border: 1px solid var(--linea-fuerte);
+  border-radius: var(--radio);
+}
+.clave-nueva input:focus-visible { outline: 2px solid var(--acento); outline-offset: 0; border-color: var(--acento); }
+.clave-nueva .ayuda { flex-basis: 100%; margin: 0; }
 .reasignar label { font-weight: 600; font-size: 0.9rem; }
 .reasignar select {
   flex: 1 1 240px;

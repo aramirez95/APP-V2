@@ -145,6 +145,29 @@ describe('superadmin', () => {
     ).toBe('404');
   });
 
+  it('restablece la contraseña de una cuenta y cierra sus sesiones; solo un superadmin y nunca a otro superadmin', async () => {
+    await db.query("INSERT INTO auth.sessions (user_id) VALUES ($1), ($1)", [luis]);
+    await db.query("UPDATE auth.users SET encrypted_password = 'viejo' WHERE id = $1", [luis]);
+    const s = comoUsuario(db, admin);
+    await s.rpc('restablecer_contrasena', { p_id: luis, p_clave: 'Clave-Nueva-1' });
+    const { rows } = await db.query<{ ok: boolean; viejo: boolean }>(
+      "SELECT encrypted_password = extensions.crypt('Clave-Nueva-1', encrypted_password) AS ok, encrypted_password = 'viejo' AS viejo FROM auth.users WHERE id = $1",
+      [luis],
+    );
+    expect(rows[0]).toEqual({ ok: true, viejo: false });
+    expect((await db.query('SELECT 1 FROM auth.sessions WHERE user_id = $1', [luis])).rows).toEqual([]);
+
+    const otro = await crearUsuario(db, 'otro2@example.com', { rol: 'superadmin' });
+    expect(await codigo(s.rpc('restablecer_contrasena', { p_id: otro, p_clave: 'Clave-Nueva-1' }))).toBe('400');
+    expect(await codigo(s.rpc('restablecer_contrasena', { p_id: luis, p_clave: 'corta' }))).toBe('400');
+    expect(await codigo(s.rpc('restablecer_contrasena', { p_id: luis, p_clave: 'x'.repeat(73) }))).toBe('400');
+    expect(
+      await codigo(s.rpc('restablecer_contrasena', { p_id: '00000000-0000-0000-0000-000000000000', p_clave: 'Clave-Nueva-1' })),
+    ).toBe('404');
+    expect(await codigo(comoUsuario(db, ana).rpc('restablecer_contrasena', { p_id: luis, p_clave: 'Clave-Nueva-1' }))).toBe('403');
+    expect(await codigo(comoUsuario(db, null).rpc('restablecer_contrasena', { p_id: luis, p_clave: 'Clave-Nueva-1' }))).toBe('403');
+  });
+
   it('cambia nombre y rol de otras cuentas; ascender a alguien lo aprueba', async () => {
     const s = comoUsuario(db, admin);
     const pendiente = await crearUsuario(db, 'nuevo@example.com', { estado: 'pendiente' });
