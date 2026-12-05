@@ -171,6 +171,25 @@ describe('usuarios (superadmin)', () => {
     expect(screen.queryByLabelText('Nueva contraseña de Luis')).not.toBeInTheDocument();
   });
 
+  it('elimina una cuenta con confirmación y avisa de los procesos que pasan al administrador', async () => {
+    conSesion(ADMIN);
+    const aprobado = { ...pendiente, estado: 'aprobado' };
+    const { llamadas } = instalarApi((l) => {
+      if (l.ruta === '/rest/v1/profiles' && !l.url.includes('id=eq.')) return { status: 200, body: [ADMIN_FILA, aprobado] };
+      if (esRpc(l, 'procesos_por_propietario')) return { status: 200, body: [{ user_id: aprobado.id, total: 3 }] };
+      if (esRpc(l, 'eliminar_usuario')) return { status: 200, body: 3 };
+    });
+    await montar('/usuarios');
+    expect(screen.queryByRole('button', { name: 'Eliminar a ana@example.com' })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Eliminar a luis@example.com' }));
+    expect(screen.getByText(/No se puede deshacer; sus 3 procesos pasarán a tu cuenta/)).toBeInTheDocument();
+    expect(llamadas.some((l) => esRpc(l, 'eliminar_usuario'))).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Sí, eliminar' }));
+    expect(await screen.findByText('Luis fue eliminado. Sus 3 procesos pasaron a tu cuenta.')).toBeInTheDocument();
+    const c = llamadas.find((l) => esRpc(l, 'eliminar_usuario'));
+    expect(c && args(c)).toEqual({ p_id: aprobado.id });
+  });
+
   it('reasigna todos los procesos de una cuenta a otra aprobada', async () => {
     conSesion(ADMIN);
     const bloqueado = { ...pendiente, estado: 'bloqueado' };

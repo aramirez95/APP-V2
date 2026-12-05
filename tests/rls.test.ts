@@ -168,6 +168,27 @@ describe('superadmin', () => {
     expect(await codigo(comoUsuario(db, null).rpc('restablecer_contrasena', { p_id: luis, p_clave: 'Clave-Nueva-1' }))).toBe('403');
   });
 
+  it('elimina una cuenta y pasa todos sus procesos al superadmin; nunca a otro superadmin', async () => {
+    await navegador(db, ana).crear('civil', { radicado: 'A 2', partes: [{ rol: 'demandante', nombre: 'Y' }] });
+    await db.query("INSERT INTO auth.sessions (user_id) VALUES ($1)", [ana]);
+    expect(await codigo(comoUsuario(db, luis).rpc('eliminar_usuario', { p_id: ana }))).toBe('403');
+    expect(await codigo(comoUsuario(db, null).rpc('eliminar_usuario', { p_id: ana }))).toBe('403');
+    const s = comoUsuario(db, admin);
+    const otro = await crearUsuario(db, 'otro3@example.com', { rol: 'superadmin' });
+    expect(await codigo(s.rpc('eliminar_usuario', { p_id: otro }))).toBe('400');
+    expect(await codigo(s.rpc('eliminar_usuario', { p_id: admin }))).toBe('400');
+    expect(await codigo(s.rpc('eliminar_usuario', { p_id: '00000000-0000-0000-0000-000000000000' }))).toBe('404');
+
+    expect(await s.rpc('eliminar_usuario', { p_id: ana })).toBe(2);
+    expect((await db.query('SELECT 1 FROM auth.users WHERE id = $1', [ana])).rows).toEqual([]);
+    expect((await db.query('SELECT 1 FROM public.profiles WHERE id = $1', [ana])).rows).toEqual([]);
+    expect((await db.query('SELECT 1 FROM auth.sessions WHERE user_id = $1', [ana])).rows).toEqual([]);
+    const { rows } = await db.query<{ user_id: string }>('SELECT user_id FROM public.procesos');
+    expect(rows.map((r) => r.user_id)).toEqual([admin, admin]);
+    // Sin la marca de reasignación, el propietario sigue protegido.
+    expect(await s.sql("SELECT current_setting('lbs.reasignando', true) AS v")).toEqual([{ v: '' }]);
+  });
+
   it('cambia nombre y rol de otras cuentas; ascender a alguien lo aprueba', async () => {
     const s = comoUsuario(db, admin);
     const pendiente = await crearUsuario(db, 'nuevo@example.com', { estado: 'pendiente' });

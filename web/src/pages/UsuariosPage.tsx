@@ -2,6 +2,7 @@ import { Fragment, useState, type FormEvent } from 'react';
 import {
   actualizarPerfil,
   cambiarEstadoUsuario,
+  eliminarUsuario,
   listarUsuarios,
   procesosPorPropietario,
   reasignarProcesosDeUsuario,
@@ -41,6 +42,7 @@ export function UsuariosPage() {
     nombre: string;
     rol: Rol;
   } | null>(null);
+  const [eliminando, setEliminando] = useState<string | null>(null);
   const [bloqueando, setBloqueando] = useState<string | null>(null);
   const [reasignandoDe, setReasignandoDe] = useState<string | null>(null);
   const [restableciendo, setRestableciendo] = useState<string | null>(null);
@@ -77,6 +79,27 @@ export function UsuariosPage() {
       conteos.recargar();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'No se pudieron reasignar los procesos.');
+    }
+  }
+
+  async function eliminar(u: UsuarioAdmin) {
+    setError(null);
+    setAviso(null);
+    setOcupado(u.id);
+    try {
+      const n = await eliminarUsuario(u.id);
+      setEliminando(null);
+      setRestableciendo(null);
+      setReasignandoDe(null);
+      setAviso(
+        `${u.nombre} fue eliminado.` + (n > 0 ? ` Sus ${plural(n)} ${n === 1 ? 'pasó' : 'pasaron'} a tu cuenta.` : ''),
+      );
+      usuarios.recargar();
+      conteos.recargar();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'No se pudo eliminar el usuario.');
+    } finally {
+      setOcupado(null);
     }
   }
 
@@ -140,7 +163,7 @@ export function UsuariosPage() {
       <h1>Usuarios</h1>
       <p className="muted intro">
         Aprueba las cuentas nuevas, bloquea o desbloquea el acceso, restablece contraseñas y edita el nombre o el rol de cada persona. Si
-        alguien deja el despacho, bloquea su cuenta y reasigna sus procesos a otra persona.
+        alguien deja el despacho, bloquea su cuenta y reasigna sus procesos, o elimínala: sus procesos pasan a ti.
       </p>
       {error && (
         <div role="alert" className="error-general">
@@ -256,7 +279,27 @@ export function UsuariosPage() {
                           </form>
                         ) : (
                           <span className="acciones-fila">
-                            {bloqueando === u.id ? (
+                            {eliminando === u.id ? (
+                              <span
+                                role="group"
+                                aria-label={`Confirmar eliminación de ${u.email}`}
+                                className="acciones-fila"
+                              >
+                                ¿Eliminar a {u.nombre}? No se puede deshacer
+                                {n > 0 ? `; sus ${plural(n)} pasarán a tu cuenta.` : '.'}
+                                <button
+                                  type="button"
+                                  className="btn-peligro"
+                                  disabled={ocupado === u.id}
+                                  onClick={() => eliminar(u)}
+                                >
+                                  Sí, eliminar
+                                </button>
+                                <button type="button" className="btn-secundario" onClick={() => setEliminando(null)}>
+                                  No
+                                </button>
+                              </span>
+                            ) : bloqueando === u.id ? (
                               <span
                                 role="group"
                                 aria-label={`Confirmar bloqueo de ${u.email}`}
@@ -344,6 +387,20 @@ export function UsuariosPage() {
                                     }}
                                   >
                                     Restablecer contraseña
+                                  </button>
+                                )}
+                                {gestionable && (
+                                  <button
+                                    type="button"
+                                    className="btn-secundario"
+                                    aria-label={`Eliminar a ${u.email}`}
+                                    onClick={() => {
+                                      setError(null);
+                                      setAviso(null);
+                                      setEliminando(u.id);
+                                    }}
+                                  >
+                                    Eliminar
                                   </button>
                                 )}
                                 {n > 0 && (

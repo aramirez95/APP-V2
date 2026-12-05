@@ -37,6 +37,9 @@ export const cambiarEstadoUsuario = (id: string, accion: AccionCuenta) =>
 export const restablecerContrasena = (id: string, clave: string) =>
   rpc<null>('restablecer_contrasena', { p_id: id, p_clave: clave });
 
+/** Solo superadmin: elimina una cuenta (no administradora) y pasa sus procesos al administrador. Devuelve cuántos. */
+export const eliminarUsuario = (id: string) => rpc<number>('eliminar_usuario', { p_id: id });
+
 /** Solo superadmin: pasa a otra cuenta (aprobada) uno o varios procesos de un tipo. Devuelve cuántos cambiaron. */
 export const reasignarProcesos = (tipo: Tipo, radicados: string[], destino: string) =>
   rpc<number>('reasignar_procesos', { p_tipo: tipo, p_radicados: radicados, p_destino: destino });

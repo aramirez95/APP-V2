@@ -884,6 +884,33 @@ begin
 end;
 $$;
 
+/**
+ * Solo superadmin: elimina una cuenta (nunca la de un superadmin) y pasa todos sus procesos al superadmin
+ * que la elimina. Devuelve cuántos procesos se reasignaron. Es irreversible: borra la cuenta de Supabase Auth
+ * (su perfil, sesiones e identidades se van en cascada).
+ */
+create or replace function public.eliminar_usuario(p_id uuid) returns integer
+language plpgsql security definer set search_path = '' as $$
+declare
+  r public.profiles;
+  v_n integer;
+begin
+  perform privado.preparar_reasignacion(auth.uid());  -- exige superadmin aprobado y marca la transacción
+  select * into r from public.profiles where id = p_id;
+  if not found then
+    raise exception 'Usuario no encontrado' using errcode = 'PT404';
+  end if;
+  if r.rol = 'superadmin' then
+    raise exception 'No se puede eliminar a un superadministrador' using errcode = 'PT400';
+  end if;
+  update public.procesos set user_id = auth.uid() where user_id = p_id;
+  get diagnostics v_n = row_count;
+  perform set_config('lbs.reasignando', '', true);
+  delete from auth.users where id = p_id;
+  return v_n;
+end;
+$$;
+
 /** Cuántos procesos tiene a cargo cada cuenta (para la página de usuarios). */
 create or replace function public.procesos_por_propietario() returns table (user_id uuid, total integer)
 language sql stable security invoker set search_path = '' as $$
@@ -902,7 +929,7 @@ begin
        or (n.nspname = 'public' and p.proname in (
          'es_aprobado', 'es_superadmin', 'buscar_procesos', 'obtener_proceso', 'guardar_proceso',
          'eliminar_procesos', 'importar_procesos', 'resumen_procesos', 'clasificaciones_procesos',
-         'cambiar_estado_usuario', 'actualizar_perfil_usuario', 'restablecer_contrasena', 'procesos_por_anio',
+         'cambiar_estado_usuario', 'actualizar_perfil_usuario', 'restablecer_contrasena', 'eliminar_usuario', 'procesos_por_anio',
          'reasignar_procesos', 'reasignar_procesos_de_usuario', 'procesos_por_propietario'))
   loop
     execute format('revoke all on function %s from public, anon, authenticated', f);
@@ -917,7 +944,7 @@ grant execute on function
   public.importar_procesos(jsonb, text[], text), public.resumen_procesos(text[], jsonb), public.clasificaciones_procesos(),
   public.procesos_por_anio(text[], jsonb),
   public.cambiar_estado_usuario(uuid, text), public.actualizar_perfil_usuario(uuid, text, text),
-  public.restablecer_contrasena(uuid, text),
+  public.restablecer_contrasena(uuid, text), public.eliminar_usuario(uuid),
   public.reasignar_procesos(text, text[], uuid), public.reasignar_procesos_de_usuario(uuid, uuid),
   public.procesos_por_propietario(),
   -- Internas que usan las RPC de lectura (SECURITY INVOKER). Las de escritura (guardar, eliminar_varios…)
