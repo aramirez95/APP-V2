@@ -1096,3 +1096,11 @@ tbody tr.fila-seleccionada td { background: color-mix(in srgb, var(--coral) 10%,
 }
 .form-cuenta input:focus-visible { outline: 2px solid var(--acento); outline-offset: 0; border-color: var(--acento); }
 .form-cuenta .ayuda { margin: 0; font-weight: 400; }
+
+/* Vista de solo lectura de un proceso */
+.proceso-vista .grupo { margin-bottom: 16px; }
+.proceso-vista h2 { font-size: 1rem; margin: 0 0 12px; }
+.proceso-vista dl { margin: 0; }
+.dato dt { font-weight: 600; font-size: 0.85rem; margin-bottom: 3px; }
+.dato dd { margin: 0 0 14px; overflow-wrap: anywhere; }
+.dato-largo { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -57,7 +57,7 @@ Las cuentas nuevas quedan pendientes hasta que un superadmin las apruebe. Para c
 
 Después, ese administrador puede editar el nombre y el rol de las demás cuentas en la pantalla **Usuarios**.
 
-Las contraseñas las gestiona Supabase Auth: para restablecer una, usa "Send password recovery" en el panel de Supabase.
+Las contraseñas las gestiona Supabase Auth. El superadmin puede restablecer la de cualquier usuario desde **Usuarios**, y cada usuario puede cambiar la suya en **Mi cuenta**.
 
 ## Desarrollo
 ```bash

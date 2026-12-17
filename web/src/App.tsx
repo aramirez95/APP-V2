@@ -6,6 +6,7 @@ import { DashboardPage } from './pages/DashboardPage';
 import { LoginPage } from './pages/LoginPage';
 import { ProcesoEditarPage } from './pages/ProcesoEditarPage';
 import { ProcesoNuevoPage } from './pages/ProcesoNuevoPage';
+import { ProcesoVerPage } from './pages/ProcesoVerPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { UsuariosPage } from './pages/UsuariosPage';
 
@@ -21,6 +22,7 @@ export function App() {
           <Route path="/cuenta" element={<CuentaPage />} />
           <Route path="/tablero" element={<DashboardPage />} />
           <Route path="/registros/:tipo/nuevo" element={<ProcesoNuevoPage />} />
+          <Route path="/registros/:tipo/:radicado" element={<ProcesoVerPage />} />
           <Route path="/registros/:tipo/:radicado/editar" element={<ProcesoEditarPage />} />
           <Route element={<RequireSuperadmin />}>
             <Route path="/usuarios" element={<UsuariosPage />} />

@@ -143,7 +143,7 @@ node dist\scripts\crear-superadmin.js
 Remove-Item Env:DATABASE_URL             # no dejar la contraseña de la base en la sesión
 ```
 
-3. Vuelve a cargar la app: ya verás la pantalla **Usuarios**. Las contraseñas las gestiona Supabase Auth (para restablecer una: panel de Supabase → Authentication → Users → *Send password recovery*).
+3. Vuelve a cargar la app: ya verás la pantalla **Usuarios**. Las contraseñas las gestiona Supabase Auth: el superadmin puede restablecerlas desde **Usuarios** y cada usuario cambia la suya en **Mi cuenta**.
 
 ## 8. Caddy (servidor web y proxy)
 

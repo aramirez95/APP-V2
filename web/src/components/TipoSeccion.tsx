@@ -301,6 +301,15 @@ export function TipoSeccion({ tipo, filtros, recarga, equipo, onReasignado }: Pr
                           </span>
                         ) : (
                           <>
+                            <ConAyuda texto="Muestra todos los datos del proceso y sus partes, sin posibilidad de modificarlos.">
+                              <Link
+                                className="accion"
+                                to={`/registros/${tipo}/${encodeURIComponent(p.radicado)}`}
+                                aria-label={`Ver ${p.radicado}`}
+                              >
+                                Ver
+                              </Link>
+                            </ConAyuda>
                             <ConAyuda texto="Abre el formulario para corregir los datos del proceso y sus partes.">
                               <Link
                                 className="accion accion-modificar"
