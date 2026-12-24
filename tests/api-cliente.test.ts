@@ -301,32 +301,34 @@ describe('propiedad al modificar', () => {
       updated_at: '',
     }) as Proceso;
 
-  it('403 al modificar un proceso ajeno, sin cambiarlo', async () => {
+  it('un funcionario modifica y elimina procesos de otro; el responsable no cambia', async () => {
     await ana.crear('civil', { radicado: 'M 1', estado: 'Secretaria' });
-    const res = await luis.actualizar('civil', 'M 1', { estado: 'Hackeado' });
-    expect(res.status).toBe(403);
-    expect((await ana.obtener('civil', 'M 1')).body.estado).toBe('Secretaria');
+    const mod = await luis.actualizar('civil', 'M 1', { estado: 'Despacho' });
+    expect(mod.status).toBe(200);
+    expect(mod.body).toMatchObject({ estado: 'Despacho', user_id: anaId });
+    expect((await luis.eliminar('civil', 'M 1')).status).toBe(204);
   });
 
-  it('403 en importación upsert con un radicado ajeno y no aplica nada (todo o nada)', async () => {
+  it('importación upsert de un funcionario actualiza también procesos ajenos sin cambiar su responsable', async () => {
     await ana.crear('civil', { radicado: 'M 1', estado: 'Secretaria' });
-    const xlsx = await generarExcel({ civil: [fila('NUEVO', 'X'), fila('M 1', 'Hackeado')] });
+    const xlsx = await generarExcel({ civil: [fila('NUEVO', 'X'), fila('M 1', 'Despacho')] });
 
     const res = await luisHttp.post('/procesos/importar').attach('archivo', xlsx, 'x.xlsx');
-    expect(res.status).toBe(403);
-    expect((await ana.obtener('civil', 'NUEVO')).status).toBe(404);
-    expect((await ana.obtener('civil', 'M 1')).body.estado).toBe('Secretaria');
+    expect(res.status).toBe(200);
+    expect((await ana.obtener('civil', 'M 1')).body).toMatchObject({ estado: 'Despacho', user_id: anaId });
+    expect((await ana.obtener('civil', 'NUEVO')).body.user_id).toBe(luisId);
   });
 
-  it('los procesos sin propietario los puede modificar cualquiera, y quedan a su nombre', async () => {
+  it('los procesos sin propietario los puede modificar cualquier funcionario; el responsable no cambia', async () => {
     await db.query("INSERT INTO procesos (tipo, radicado, estado) VALUES ('civil', 'VIEJO', 'Despacho')");
     await db.query("INSERT INTO procesos (tipo, radicado) VALUES ('civil', 'VIEJO2')");
 
     const mod = await luis.actualizar('civil', 'VIEJO', { estado: 'Secretaria' });
     expect(mod.status).toBe(200);
     expect(mod.body.user_id).toBe(luisId);
-    // ya es de Luis: Ana no puede tocarlo
-    expect((await ana.actualizar('civil', 'VIEJO', {})).status).toBe(403);
+    // ya es de Luis, pero Ana también es funcionaria
+    expect((await ana.actualizar('civil', 'VIEJO', {})).status).toBe(200);
+    expect((await ana.obtener('civil', 'VIEJO')).body.user_id).toBe(luisId);
 
     expect((await ana.eliminar('civil', 'VIEJO2')).status).toBe(204);
   });

@@ -11,6 +11,7 @@ import { Icono, type NombreIcono } from '../components/Icono';
 import { ImportarPanel } from '../components/ImportarPanel';
 import { TipoSeccion } from '../components/TipoSeccion';
 import { useApi } from '../hooks/useApi';
+import { puedeModificar } from '../lib/permisos';
 import { mensajeDeCarga } from '../lib/errores';
 import { construirResumen } from '../lib/resumen';
 import { ETIQUETA_TIPO, TIPOS, esTipo, type Tipo } from '../lib/tipos';
@@ -90,6 +91,7 @@ const MAX_BARRAS = 8;
 export function DashboardPage() {
   const { token, user } = useAuth();
   const esAdmin = user?.rol === 'superadmin';
+  const modifica = puedeModificar(user?.rol);
   const [params, setParams] = useSearchParams();
   const { tipos, filtros } = useMemo(() => leerUrl(params), [params]);
   const [recarga, setRecarga] = useState(0);
@@ -300,6 +302,7 @@ export function DashboardPage() {
           <h2 id="titulo-registros" className="seccion-titulo">
             Registros
           </h2>
+          {modifica && (
           <div className="registros-acciones">
             <button
               type="button"
@@ -311,9 +314,16 @@ export function DashboardPage() {
               {verImportar ? 'Ocultar carga masiva' : 'Carga masiva (Excel)'}
             </button>
           </div>
+          )}
         </div>
 
-        {verImportar && <ImportarPanel onImportado={() => setRecarga((n) => n + 1)} />}
+        {!modifica && !filtros.radicado.trim() && !filtros.nombre.trim() && !filtros.identificacion.trim() && (
+          <p role="status" className="aviso">
+            Con tu perfil solo ves los procesos que buscas: escribe un radicado, un nombre o una identificación en los filtros.
+          </p>
+        )}
+
+        {modifica && verImportar && <ImportarPanel onImportado={() => setRecarga((n) => n + 1)} />}
 
         <fieldset className="pestanas">
           <legend className="solo-lector">Tipos de proceso a mostrar</legend>

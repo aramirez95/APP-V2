@@ -17,6 +17,7 @@ import { ClaveNueva } from '../components/ClaveNueva';
 import { Reasignar } from '../components/Reasignar';
 import { useApi } from '../hooks/useApi';
 import { mensajeDeCarga } from '../lib/errores';
+import { ETIQUETA_ROL } from '../lib/permisos';
 
 const ETIQUETA = {
   pendiente: 'Pendiente',
@@ -25,10 +26,7 @@ const ETIQUETA = {
   bloqueado: 'Bloqueado',
 } as const;
 const plural = (n: number) => `${n} proceso${n === 1 ? '' : 's'}`;
-const ROL: Record<Rol, string> = {
-  superadmin: 'Administrador',
-  usuario: 'Usuario',
-};
+const ROL: Record<Rol, string> = ETIQUETA_ROL;
 
 export function UsuariosPage() {
   const { user, token, iniciarSesion } = useAuth();
@@ -251,8 +249,9 @@ export function UsuariosPage() {
                                 })
                               }
                             >
-                              <option value="usuario">Usuario</option>
-                              <option value="superadmin">Administrador</option>
+                              <option value="usuario">Usuario (solo consulta lo que busca)</option>
+                              <option value="funcionario">Funcionario (modifica todos los procesos)</option>
+                              <option value="superadmin">Administrador (control total)</option>
                             </select>
                             {editando.rol === 'superadmin' && u.rol !== 'superadmin' && (
                               <p className="ayuda">Podrá aprobar cuentas y cambiar perfiles.</p>

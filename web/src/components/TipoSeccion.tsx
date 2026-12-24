@@ -12,6 +12,7 @@ import { ConAyuda } from './ConAyuda';
 import { Reasignar } from './Reasignar';
 import { useApi } from '../hooks/useApi';
 import { mensajeDeCarga } from '../lib/errores';
+import { puedeModificar } from '../lib/permisos';
 import { DESCRIPCION_TIPO, ETIQUETA_TIPO, type Tipo } from '../lib/tipos';
 
 const POR_PAGINA = 20;
@@ -59,7 +60,8 @@ export function TipoSeccion({ tipo, filtros, recarga, equipo, onReasignado }: Pr
     [tipo, filtros, pagina, recarga],
   );
 
-  const puedeEditar = (p: Proceso) => p.user_id === null || p.user_id === user?.id;
+  const modifica = puedeModificar(user?.rol);
+  const puedeEditar = (_p: Proceso) => modifica;
 
   /** La selección es de la página visible: al cambiar de página se vacía. */
   function irAPagina(n: number) {
@@ -133,9 +135,11 @@ export function TipoSeccion({ tipo, filtros, recarga, equipo, onReasignado }: Pr
             {DESCRIPCION_TIPO[tipo]}. {data ? `${total} resultado${total === 1 ? '' : 's'}` : 'Cargando…'}
           </p>
         </div>
-        <Link className="btn-enlace btn-discreto" to={`/registros/${tipo}/nuevo`}>
-          + Nuevo registro {ETIQUETA_TIPO[tipo].toLowerCase()}
-        </Link>
+        {modifica && (
+          <Link className="btn-enlace btn-discreto" to={`/registros/${tipo}/nuevo`}>
+            + Nuevo registro {ETIQUETA_TIPO[tipo].toLowerCase()}
+          </Link>
+        )}
       </header>
 
       {error ? (
@@ -295,7 +299,7 @@ export function TipoSeccion({ tipo, filtros, recarga, equipo, onReasignado }: Pr
                           </ConAyuda>
                         )}
                         {!puedeEditar(p) ? (
-                          <ConAyuda texto="Este proceso está a cargo de otra persona: solo ella puede modificarlo o eliminarlo.">
+                          <ConAyuda texto="Tu perfil permite consultar los procesos, no modificarlos.">
                             <span className="solo-lectura" tabIndex={0}>
                               Solo lectura
                             </span>
@@ -340,7 +344,9 @@ export function TipoSeccion({ tipo, filtros, recarga, equipo, onReasignado }: Pr
                 {data && data.items.length === 0 && (
                   <tr>
                     <td colSpan={admin ? 9 : 7} className="vacio">
-                      No hay procesos {ETIQUETA_TIPO[tipo].toLowerCase()} con estos filtros.
+                      {modifica
+                        ? `No hay procesos ${ETIQUETA_TIPO[tipo].toLowerCase()} con estos filtros.`
+                        : `No hay procesos ${ETIQUETA_TIPO[tipo].toLowerCase()} que coincidan con tu búsqueda.`}
                     </td>
                   </tr>
                 )}

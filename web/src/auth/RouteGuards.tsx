@@ -1,4 +1,5 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
+import { puedeModificar } from '../lib/permisos';
 import { useAuth } from './AuthContext';
 
 function Cargando() {
@@ -35,6 +36,13 @@ export function PublicOnly() {
   const { user, cargando } = useAuth();
   if (cargando) return <Cargando />;
   if (user) return <Navigate to="/tablero" replace />;
+  return <Outlet />;
+}
+
+/** Crear y modificar procesos: administrador y funcionario; quien solo consulta vuelve al tablero. */
+export function RequireModificar() {
+  const { user } = useAuth();
+  if (!puedeModificar(user?.rol)) return <Navigate to="/tablero" replace />;
   return <Outlet />;
 }
 

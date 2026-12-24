@@ -4,6 +4,7 @@ import { ApiError } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { useApi } from '../hooks/useApi';
 import { mensajeDeCarga } from '../lib/errores';
+import { puedeModificar } from '../lib/permisos';
 import { CAMPOS_PARTE, ESPEC, claveParte, valoresIniciales } from '../lib/formulario';
 import { ETIQUETA_TIPO, esTipo } from '../lib/tipos';
 
@@ -39,7 +40,7 @@ export function ProcesoVerPage() {
   const noExiste = proceso.error instanceof ApiError && proceso.error.status === 404;
   const esp = ESPEC[tipo];
   const v = proceso.data ? valoresIniciales(tipo, proceso.data) : null;
-  const propio = !!proceso.data && (proceso.data.user_id === null || proceso.data.user_id === user?.id);
+  const puedeEditar = !!proceso.data && puedeModificar(user?.rol);
 
   return (
     <main className={`contenido contenido-angosto tipo-${tipo}`}>
@@ -48,7 +49,7 @@ export function ProcesoVerPage() {
         <Link className="btn-enlace" to="/tablero">
           ← Volver al tablero
         </Link>
-        {propio && (
+        {puedeEditar && (
           <>
             {' · '}
             <Link className="btn-enlace" to={`/registros/${tipo}/${encodeURIComponent(radicado!)}/editar`}>

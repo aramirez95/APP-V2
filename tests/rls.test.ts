@@ -9,6 +9,7 @@ let db: Db;
 let ana: string;
 let luis: string;
 let admin: string;
+let lector: string;
 
 const codigo = (p: Promise<unknown>) =>
   p.then(
@@ -21,6 +22,7 @@ beforeEach(async () => {
   ana = await crearUsuario(db, 'ana@example.com', { nombre: 'Ana' });
   luis = await crearUsuario(db, 'luis@example.com', { nombre: 'Luis' });
   admin = await crearUsuario(db, 'admin@example.com', { rol: 'superadmin' });
+  lector = await crearUsuario(db, 'lector@example.com', { rol: 'usuario', nombre: 'Lector' });
   await navegador(db, ana).crear('civil', { radicado: 'A 1', partes: [{ rol: 'demandante', nombre: 'X' }] });
 });
 
@@ -75,7 +77,7 @@ describe('usuario aprobado', () => {
     expect(await codigo(u.sql("UPDATE public.profiles SET rol = 'superadmin' WHERE id = $1", [luis]))).toBe('42501');
     expect(await codigo(u.sql("INSERT INTO public.profiles (id, email, nombre) VALUES (gen_random_uuid(), 'x', 'x')"))).toBe('42501');
     expect(await codigo(u.rpc('cambiar_estado_usuario', { p_id: ana, p_estado: 'rechazado' }))).toBe('403');
-    expect((await db.query('SELECT rol FROM public.profiles WHERE id = $1', [luis])).rows[0]).toEqual({ rol: 'usuario' });
+    expect((await db.query('SELECT rol FROM public.profiles WHERE id = $1', [luis])).rows[0]).toEqual({ rol: 'funcionario' });
   });
 
   it('no ve los perfiles de los demás', async () => {
@@ -102,34 +104,67 @@ describe('usuario aprobado', () => {
     expect(rows).toEqual([{ tipo: 'civil', partes: 1 }]);
   });
 
-  it('consulta (Ver) un proceso ajeno con todas sus partes, sin poder modificarlo ni eliminarlo', async () => {
+  it('funcionario: consulta, modifica y elimina procesos de otros sin cambiar su responsable ni crear a nombre de otro', async () => {
     const l = navegador(db, luis);
-    const r = await l.obtener('civil', 'A 1');
-    expect(r.status).toBe(200);
-    expect(r.body).toMatchObject({ radicado: 'A 1', user_id: ana, partes: [{ rol: 'demandante', nombre: 'X' }] });
-    expect((await l.listar('civil')).body).toMatchObject({ total: 1 });
-    expect((await l.actualizar('civil', 'A 1', { radicado: 'A 1', observaciones: 'x' })).status).toBe(403);
-    expect((await l.eliminar('civil', 'A 1')).status).toBe(403);
-    const { rows } = await db.query('SELECT user_id, observaciones FROM public.procesos');
-    expect(rows).toEqual([{ user_id: ana, observaciones: null }]);
-  });
-
-  it('las funciones de escritura no permiten tocar lo ajeno ni crear a nombre de otro', async () => {
-    const l = navegador(db, luis);
-    expect((await l.actualizar('civil', 'A 1', { estado: 'Hackeado' })).status).toBe(403);
-    expect((await l.eliminar('civil', 'A 1')).status).toBe(403);
-    // user_id en el cuerpo se ignora: el dueño es siempre quien crea.
+    expect((await l.obtener('civil', 'A 1')).body).toMatchObject({ user_id: ana, partes: [{ nombre: 'X' }] });
+    expect((await l.actualizar('civil', 'A 1', { estado: 'Editado' })).body).toMatchObject({ estado: 'Editado', user_id: ana });
+    // user_id en el cuerpo se ignora: el responsable es siempre quien crea.
     expect((await l.crear('civil', { radicado: 'L 1', user_id: ana })).body.user_id).toBe(luis);
-    const { rows } = await db.query("SELECT radicado, estado, user_id FROM public.procesos ORDER BY radicado");
-    expect(rows).toEqual([
-      { radicado: 'A 1', estado: null, user_id: ana },
-      { radicado: 'L 1', estado: null, user_id: luis },
-    ]);
+    expect((await l.eliminar('civil', 'A 1')).status).toBe(204);
+    expect((await db.query('SELECT radicado FROM public.procesos')).rows).toEqual([{ radicado: 'L 1' }]);
   });
 
   it('no puede llamar a las funciones internas con permisos elevados', async () => {
     const u = comoUsuario(db, luis);
     expect(await codigo(u.sql('SELECT privado.crear_perfil()'))).toMatch(/^(42501|0A000|42809)$/);
+  });
+});
+
+describe('rol usuario (solo consulta de lo que busca)', () => {
+  beforeEach(async () => {
+    await navegador(db, ana).crear('civil', {
+      radicado: 'B 2',
+      partes: [{ rol: 'demandante', nombre: 'Bancolombia SA', identificacion: '890' }],
+    });
+  });
+
+  it('sin criterio de búsqueda no ve ningún proceso; buscando, solo ve los que coinciden', async () => {
+    const u = navegador(db, lector);
+    expect((await u.listar('civil')).body).toMatchObject({ total: 0, items: [] });
+    expect((await u.listar('civil', { estado: 'Despacho' })).body.total).toBe(0);
+    expect((await u.listar('civil', { radicado: 'B 2' })).body).toMatchObject({ total: 1, items: [{ radicado: 'B 2' }] });
+    expect((await u.listar('civil', { nombre: 'bancolombia' })).body.total).toBe(1);
+    expect((await u.listar('civil', { identificacion: '890' })).body.total).toBe(1);
+    expect((await u.listar('civil', { q: 'a 1' })).body.items.map((p: { radicado: string }) => p.radicado)).toEqual(['A 1']);
+    expect(await comoUsuario(db, lector).rpc('resumen_procesos', { p_tipos: null, p_filtros: {} })).toEqual([]);
+  });
+
+  it('puede abrir (Ver) un proceso con todas sus partes', async () => {
+    const r = await navegador(db, lector).obtener('civil', 'B 2');
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ radicado: 'B 2', partes: [{ nombre: 'Bancolombia SA' }] });
+  });
+
+  it('no lee las tablas directamente', async () => {
+    const u = comoUsuario(db, lector);
+    expect(await u.sql('SELECT radicado FROM public.procesos')).toEqual([]);
+    expect(await u.sql('SELECT nombre FROM public.partes')).toEqual([]);
+  });
+
+  it('no puede crear, modificar, eliminar ni importar', async () => {
+    const u = navegador(db, lector);
+    expect((await u.crear('civil', { radicado: 'Z 1' })).status).toBe(403);
+    expect((await u.actualizar('civil', 'A 1', { estado: 'x' })).status).toBe(403);
+    expect((await u.eliminar('civil', 'A 1')).status).toBe(403);
+    expect(await codigo(comoUsuario(db, lector).rpc('importar_procesos', { p_procesos: [], p_tipos: [], p_modo: 'upsert' }))).toBe('403');
+    expect((await db.query('SELECT count(*)::int AS n FROM public.procesos')).rows).toEqual([{ n: 2 }]);
+  });
+
+  it('una cuenta pendiente no ve nada, ni buscando', async () => {
+    const pendiente = await crearUsuario(db, 'pend@example.com', { estado: 'pendiente', rol: 'funcionario' });
+    const u = navegador(db, pendiente);
+    expect((await u.listar('civil', { radicado: 'A 1' })).body.total).toBe(0);
+    expect((await u.obtener('civil', 'A 1')).status).toBe(404);
   });
 });
 
@@ -139,12 +174,34 @@ describe('superadmin', () => {
     expect((await s.sql('SELECT email FROM public.profiles ORDER BY email')).map((p) => p.email)).toEqual([
       'admin@example.com',
       'ana@example.com',
+      'lector@example.com',
       'luis@example.com',
     ]);
     const r = await s.rpc<{ estado: string }>('cambiar_estado_usuario', { p_id: luis, p_estado: 'rechazado' });
     expect(r).toMatchObject({ id: luis, estado: 'rechazado' });
     // El rechazo corta el acceso al instante, aunque su sesión de Supabase siga vigente.
     expect(await comoUsuario(db, luis).sql('SELECT * FROM public.procesos')).toEqual([]);
+  });
+
+  it('modifica y elimina procesos de cualquier usuario sin cambiar su dueño', async () => {
+    const a = navegador(db, admin);
+    const r = await a.actualizar('civil', 'A 1', { radicado: 'A 1', observaciones: 'Editado por admin', partes: [{ rol: 'demandante', nombre: 'Y' }] });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ user_id: ana, observaciones: 'Editado por admin', partes: [{ nombre: 'Y' }] });
+    expect((await a.eliminar('civil', 'A 1')).status).toBe(204);
+    expect((await db.query('SELECT 1 FROM public.procesos')).rows).toHaveLength(0);
+  });
+
+  it('puede asignar el rol funcionario; un funcionario no administra cuentas ni reasigna', async () => {
+    const s = comoUsuario(db, admin);
+    expect(await s.rpc('actualizar_perfil_usuario', { p_id: lector, p_rol: 'funcionario' })).toMatchObject({ rol: 'funcionario' });
+    const f = comoUsuario(db, luis);
+    expect(await codigo(f.rpc('actualizar_perfil_usuario', { p_id: lector, p_rol: 'usuario' }))).toBe('403');
+    expect(await codigo(f.rpc('cambiar_estado_usuario', { p_id: lector, p_estado: 'bloqueado' }))).toBe('403');
+    expect(await codigo(f.rpc('restablecer_contrasena', { p_id: lector, p_clave: 'Nueva-12345' }))).toBe('403');
+    expect(await codigo(f.rpc('eliminar_usuario', { p_id: lector }))).toBe('403');
+    expect(await codigo(f.rpc('reasignar_procesos', { p_tipo: 'civil', p_radicados: ['A 1'], p_destino: luis }))).toBe('403');
+    expect(await f.sql('SELECT email FROM public.profiles')).toEqual([{ email: 'luis@example.com' }]);
   });
 
   it('no puede modificar a otro superadmin ni usar estados inválidos', async () => {
@@ -206,14 +263,14 @@ describe('superadmin', () => {
     const pendiente = await crearUsuario(db, 'nuevo@example.com', { estado: 'pendiente' });
     expect(await s.rpc('actualizar_perfil_usuario', { p_id: luis, p_nombre: '  Luis Pérez  ' })).toMatchObject({
       nombre: 'Luis Pérez',
-      rol: 'usuario',
+      rol: 'funcionario',
     });
     expect(await s.rpc('actualizar_perfil_usuario', { p_id: pendiente, p_rol: 'superadmin' })).toMatchObject({
       rol: 'superadmin',
       estado: 'aprobado',
     });
     // El nuevo superadmin ya puede ver todos los perfiles; degradarlo le quita ese acceso.
-    expect(await comoUsuario(db, pendiente).sql('SELECT id FROM public.profiles')).toHaveLength(4);
+    expect(await comoUsuario(db, pendiente).sql('SELECT id FROM public.profiles')).toHaveLength(5);
     await s.rpc('actualizar_perfil_usuario', { p_id: pendiente, p_rol: 'usuario' });
     expect(await comoUsuario(db, pendiente).sql('SELECT id FROM public.profiles')).toHaveLength(1);
   });
@@ -282,7 +339,8 @@ describe('reasignación de procesos', () => {
     expect(await duenos()).toEqual(['A 1:luis', 'A 2:luis', 'A 3:ana']);
 
     expect((await navegador(db, luis).actualizar('civil', 'A 2', { estado: 'Despacho' })).status).toBe(200);
-    expect((await navegador(db, ana).actualizar('civil', 'A 2', { estado: 'Otro' })).status).toBe(403);
+    // Ana sigue pudiendo modificarlo (es funcionaria), pero el responsable es Luis.
+    expect((await navegador(db, ana).actualizar('civil', 'A 2', { estado: 'Otro' })).body.user_id).toBe(luis);
   });
 
   it('todos los procesos de una cuenta (p. ej. bloqueada) a otra', async () => {

@@ -69,7 +69,7 @@ export async function dbDePrueba(): Promise<Db> {
 export async function crearUsuario(
   db: Db,
   email: string,
-  { estado = 'aprobado', rol = 'usuario', nombre = 'Test' }: { estado?: string; rol?: string; nombre?: string } = {},
+  { estado = 'aprobado', rol = 'funcionario', nombre = 'Test' }: { estado?: string; rol?: string; nombre?: string } = {},
 ): Promise<string> {
   const { rows } = await db.query<{ id: string }>(
     "INSERT INTO auth.users (id, email, raw_user_meta_data) VALUES (gen_random_uuid(), $1, jsonb_build_object('nombre', $2::text)) RETURNING id",

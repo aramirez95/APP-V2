@@ -3,7 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
 import { AuthProvider } from '../src/auth/AuthContext';
-import { args, conSesion, errorPg, esRpc, instalarApi, procesoEjemplo, type Handler, type Llamada } from './mockApi';
+import { USUARIO, args, conSesion, errorPg, esRpc, instalarApi, procesoEjemplo, type Handler, type Llamada } from './mockApi';
 
 /** Monta la app y espera a que termine de recuperar la sesión guardada. */
 async function montar(ruta: string) {
@@ -270,12 +270,19 @@ describe('modificación', () => {
     expect(escrituras(llamadas)).toHaveLength(0);
   });
 
-  it('no permite modificar un proceso de otro usuario', async () => {
+  it('un funcionario puede abrir el formulario de un proceso de otro usuario', async () => {
     instalarApi((l) =>
       esRpc(l, 'obtener_proceso') ? { status: 200, body: { ...existente, user_id: OTRO } } : undefined,
     );
     await montar(URL_EDITAR);
-    expect(await screen.findByRole('alert')).toHaveTextContent('pertenece a otro usuario');
+    expect(await screen.findByRole('button', { name: 'Guardar cambios' })).toBeInTheDocument();
+  });
+
+  it('quien solo consulta (rol usuario) no accede al formulario de edición ni al de creación', async () => {
+    conSesion({ ...USUARIO, rol: 'usuario' });
+    instalarApi(cargar, lista('civil', []));
+    await montar(URL_EDITAR);
+    expect(await screen.findByRole('heading', { name: 'Tablero' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Guardar cambios' })).not.toBeInTheDocument();
   });
 
@@ -397,16 +404,33 @@ describe('eliminación', () => {
     expect(escrituras(llamadas)).toHaveLength(0);
   });
 
-  it('procesos de otro usuario aparecen solo de lectura, y los sin propietario son editables', async () => {
+  it('un funcionario puede modificar y eliminar procesos de otro usuario', async () => {
     instalarApi(listado([procesoEjemplo('AJENO', { id: 2, user_id: OTRO }), procesoEjemplo('LIBRE', { id: 3, user_id: null })]));
     await montar('/tablero');
     await screen.findByText('AJENO');
-    expect(screen.queryByRole('button', { name: 'Eliminar AJENO' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Modificar AJENO' })).not.toBeInTheDocument();
-    expect(screen.getByText('Solo lectura')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Modificar AJENO' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Eliminar AJENO' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Ver AJENO' })).toHaveAttribute('href', '/registros/civil/AJENO');
-    expect(screen.getByRole('link', { name: 'Ver LIBRE' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Eliminar LIBRE' })).toBeInTheDocument();
+    expect(screen.queryByText('Solo lectura')).not.toBeInTheDocument();
+  });
+
+  it('con el rol usuario solo se puede consultar: Ver sí, Modificar, Eliminar, Nuevo y carga masiva no', async () => {
+    conSesion({ ...USUARIO, rol: 'usuario' });
+    instalarApi(listado([procesoEjemplo('2587 0001')]));
+    await montar('/tablero?radicado=2587');
+    await screen.findByText('2587 0001');
+    expect(screen.getAllByRole('link', { name: 'Ver 2587 0001' }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('link', { name: /^Modificar/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Eliminar/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Nuevo/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Carga masiva/ })).not.toBeInTheDocument();
+  });
+
+  it('con el rol usuario y sin búsqueda se pide buscar', async () => {
+    conSesion({ ...USUARIO, rol: 'usuario' });
+    instalarApi(listado([]));
+    await montar('/tablero');
+    expect(await screen.findByRole('status')).toHaveTextContent(/solo ves los procesos que buscas/);
   });
 
   it('muestra un aviso si el servidor responde 403', async () => {

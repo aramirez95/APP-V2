@@ -1,5 +1,5 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
-import { PublicOnly, RequireAuth, RequireSuperadmin } from './auth/RouteGuards';
+import { PublicOnly, RequireAuth, RequireModificar, RequireSuperadmin } from './auth/RouteGuards';
 import { Layout } from './components/Layout';
 import { CuentaPage } from './pages/CuentaPage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -21,9 +21,11 @@ export function App() {
         <Route element={<Layout />}>
           <Route path="/cuenta" element={<CuentaPage />} />
           <Route path="/tablero" element={<DashboardPage />} />
-          <Route path="/registros/:tipo/nuevo" element={<ProcesoNuevoPage />} />
+          <Route element={<RequireModificar />}>
+            <Route path="/registros/:tipo/nuevo" element={<ProcesoNuevoPage />} />
+            <Route path="/registros/:tipo/:radicado/editar" element={<ProcesoEditarPage />} />
+          </Route>
           <Route path="/registros/:tipo/:radicado" element={<ProcesoVerPage />} />
-          <Route path="/registros/:tipo/:radicado/editar" element={<ProcesoEditarPage />} />
           <Route element={<RequireSuperadmin />}>
             <Route path="/usuarios" element={<UsuariosPage />} />
           </Route>

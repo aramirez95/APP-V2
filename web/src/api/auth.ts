@@ -7,7 +7,7 @@ export interface Usuario {
   id: string;
   email: string;
   nombre: string;
-  rol: 'superadmin' | 'usuario';
+  rol: 'superadmin' | 'funcionario' | 'usuario';
   estado: 'pendiente' | 'aprobado' | 'rechazado' | 'bloqueado';
 }
 

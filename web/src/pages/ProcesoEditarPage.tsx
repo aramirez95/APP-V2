@@ -2,7 +2,6 @@ import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { actualizarProceso, obtenerProceso } from '../api/procesos';
 import { obtenerCatalogos } from '../api/dashboard';
 import { ApiError } from '../api/client';
-import { useAuth } from '../auth/AuthContext';
 import { ProcesoForm } from '../components/ProcesoForm';
 import { useApi } from '../hooks/useApi';
 import { mensajeDeCarga } from '../lib/errores';
@@ -12,7 +11,6 @@ import { ETIQUETA_TIPO, esTipo } from '../lib/tipos';
 /** Modifica un proceso existente; nunca crea uno nuevo (si no existe, informa y no muestra el formulario). */
 export function ProcesoEditarPage() {
   const { tipo, radicado } = useParams();
-  const { user } = useAuth();
   const navigate = useNavigate();
   const valido = !!tipo && esTipo(tipo) && !!radicado;
   const proceso = useApi(
@@ -22,7 +20,6 @@ export function ProcesoEditarPage() {
   const catalogos = useApi((signal) => obtenerCatalogos(signal), []);
   if (!valido || !esTipo(tipo)) return <Navigate to="/tablero" replace />;
 
-  const ajeno = proceso.data && proceso.data.user_id !== null && proceso.data.user_id !== user?.id;
   const noExiste = proceso.error instanceof ApiError && proceso.error.status === 404;
 
   return (
@@ -39,12 +36,7 @@ export function ProcesoEditarPage() {
           {noExiste ? 'El proceso no existe o ya fue eliminado.' : `No se pudo cargar el proceso: ${mensajeDeCarga(proceso.error)}`}
         </div>
       )}
-      {ajeno && (
-        <div role="alert" className="error-general">
-          No puedes modificar este proceso: pertenece a otro usuario.
-        </div>
-      )}
-      {proceso.data && !ajeno && (
+      {proceso.data && (
         <ProcesoForm
           key={`${tipo}|${proceso.data.radicado}`}
           tipo={tipo}

@@ -5,6 +5,7 @@ import { useAuth } from '../auth/AuthContext';
 import { useApi } from '../hooks/useApi';
 import { MINUTOS_LIMITE } from '../auth/inactividad';
 import { useInactividad } from '../auth/useInactividad';
+import { ETIQUETA_ROL, puedeModificar } from '../lib/permisos';
 import { ETIQUETA_TIPO, TIPOS } from '../lib/tipos';
 import { Icono } from './Icono';
 
@@ -64,6 +65,7 @@ export function Layout() {
   const [expandida, setExpandida] = useState(false);
   const [busqueda, setBusqueda] = useState('');
   const esAdmin = user?.rol === 'superadmin';
+  const modifica = puedeModificar(user?.rol);
   const { restante, seguir } = useInactividad(() => cerrarSesion('inactividad'));
 
   // En móvil la barra lateral se superpone: se cierra al navegar.
@@ -95,6 +97,7 @@ export function Layout() {
           <Icono nombre="inicio" />
           <span className="lateral-texto">Tablero</span>
         </NavLink>
+        {modifica && (
         <div className="lateral-grupo">
           <span className="lateral-titulo">Crear registro</span>
           {TIPOS.map((t) => (
@@ -104,6 +107,7 @@ export function Layout() {
             </NavLink>
           ))}
         </div>
+        )}
         {esAdmin && (
           <NavLink to="/usuarios" className="lateral-item" title="Usuarios">
             <Icono nombre="usuarios" />
@@ -163,8 +167,9 @@ export function Layout() {
                   <strong>Colores:</strong> verde es civil, coral es penal y ámbar es tutela.
                 </p>
                 <p>
-                  <strong>Excel:</strong> «Exportar Excel» descarga lo que muestran los filtros; «Carga masiva» importa
-                  un archivo con las hojas CIVIL, GARANTIAS Y CONOCIMIENTO y TUTELAS.
+                  <strong>Excel:</strong> «Exportar Excel» descarga lo que muestran los filtros
+                  {modifica ? '; «Carga masiva» importa un archivo con las hojas CIVIL, GARANTIAS Y CONOCIMIENTO y TUTELAS.' : '.'}
+                  {!modifica && ' Con tu perfil solo ves los procesos que buscas (por radicado, nombre o identificación).'}
                 </p>
               </div>
             </details>
@@ -174,7 +179,7 @@ export function Layout() {
               </span>
               <span className="usuario">
                 <span className="usuario-nombre">{user?.nombre}</span>
-                <span className="usuario-rol">{esAdmin ? 'Administrador' : 'Usuario'}</span>
+                <span className="usuario-rol">{user ? ETIQUETA_ROL[user.rol] : ''}</span>
               </span>
             </Link>
             <button type="button" className="boton-salir" onClick={() => cerrarSesion()} title="Cerrar sesión">

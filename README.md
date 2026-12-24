@@ -57,6 +57,16 @@ Las cuentas nuevas quedan pendientes hasta que un superadmin las apruebe. Para c
 
 Después, ese administrador puede editar el nombre y el rol de las demás cuentas en la pantalla **Usuarios**.
 
+## Perfiles
+
+| Perfil | Qué puede hacer |
+|---|---|
+| **Administrador** (`superadmin`) | Todo: procesos de cualquier responsable (ver, crear, modificar, eliminar, importar), aprobar y bloquear cuentas, restablecer contraseñas, cambiar roles, reasignar y eliminar usuarios. |
+| **Funcionario** (`funcionario`) | Ver, crear, modificar, eliminar e importar los procesos de **todos**, sin cambiar su responsable. No administra cuentas ni reasigna procesos. |
+| **Usuario** (`usuario`, el de las cuentas nuevas) | Solo consulta, y únicamente lo que busca: sin buscar por radicado, nombre o identificación no ve procesos. No crea, modifica, elimina ni importa. |
+
+Esto lo aplica la base de datos (RLS y funciones de [supabase/schema.sql](supabase/schema.sql)), no solo la interfaz: el perfil *usuario* ni siquiera puede leer las tablas directamente. La sincronización masiva de Excel («sync») sigue limitada a los procesos propios, para no borrar los ajenos por error.
+
 Las contraseñas las gestiona Supabase Auth. El superadmin puede restablecer la de cualquier usuario desde **Usuarios**, y cada usuario puede cambiar la suya en **Mi cuenta**.
 
 ## Desarrollo

@@ -32,11 +32,14 @@ create table if not exists public.profiles (
   id         uuid primary key references auth.users (id) on delete cascade,
   email      text not null,
   nombre     text not null,
-  rol        text not null default 'usuario' check (rol in ('superadmin', 'usuario')),
+  rol        text not null default 'usuario' check (rol in ('superadmin', 'funcionario', 'usuario')),
   estado     text not null default 'pendiente' check (estado in ('pendiente', 'aprobado', 'rechazado', 'bloqueado')),
   created_at timestamptz not null default now()
 );
 -- Bases creadas antes de existir el estado "bloqueado": se amplía la restricción.
+-- Bases creadas antes del rol "funcionario": se amplía la restricción de roles.
+alter table public.profiles drop constraint if exists profiles_rol_check;
+alter table public.profiles add constraint profiles_rol_check check (rol in ('superadmin', 'funcionario', 'usuario'));
 alter table public.profiles drop constraint if exists profiles_estado_check;
 alter table public.profiles add constraint profiles_estado_check
   check (estado in ('pendiente', 'aprobado', 'rechazado', 'bloqueado'));
@@ -108,6 +111,26 @@ language sql stable security definer set search_path = '' as $$
   select exists (
     select 1 from public.profiles where id = auth.uid() and rol = 'superadmin' and estado = 'aprobado'
   );
+$$;
+
+-- Superadmin y funcionario trabajan con los procesos de todos (ver, crear, modificar, eliminar, importar).
+-- El rol "usuario" solo consulta, y únicamente lo que busca (ver privado.filtrar_procesos).
+create or replace function public.puede_modificar() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.profiles
+    where id = auth.uid() and estado = 'aprobado' and rol in ('superadmin', 'funcionario')
+  );
+$$;
+
+create or replace function privado.exigir_modificar() returns void
+language plpgsql stable set search_path = '' as $$
+begin
+  perform privado.exigir_aprobado();
+  if not public.puede_modificar() then
+    raise exception 'Tu perfil solo permite consultar procesos' using errcode = 'PT403';
+  end if;
+end;
 $$;
 
 create or replace function privado.exigir_aprobado() returns void
@@ -198,8 +221,9 @@ create policy perfiles_leer on public.profiles for select to authenticated
 -- Sin políticas de insert/update/delete en profiles: nadie puede escribirlos directamente.
 
 drop policy if exists procesos_leer on public.procesos;
+-- El rol "usuario" no lee la tabla directamente: consulta mediante las funciones de búsqueda, que le exigen buscar.
 create policy procesos_leer on public.procesos for select to authenticated
-  using ((select public.es_aprobado()));
+  using ((select public.puede_modificar()));
 
 drop policy if exists procesos_crear on public.procesos;
 create policy procesos_crear on public.procesos for insert to authenticated
@@ -207,31 +231,27 @@ create policy procesos_crear on public.procesos for insert to authenticated
 
 drop policy if exists procesos_modificar on public.procesos;
 create policy procesos_modificar on public.procesos for update to authenticated
-  using ((select public.es_aprobado()) and (user_id is null or user_id = (select auth.uid())))
-  with check (user_id = (select auth.uid()));
+  using ((select public.puede_modificar()))
+  with check ((select public.puede_modificar()));
 
 drop policy if exists procesos_eliminar on public.procesos;
 create policy procesos_eliminar on public.procesos for delete to authenticated
-  using ((select public.es_aprobado()) and (user_id is null or user_id = (select auth.uid())));
+  using ((select public.puede_modificar()));
 
--- Detalle y partes: se leen si se puede leer; se escriben si se puede modificar el proceso.
+-- Detalle y partes: mismas reglas que procesos (la escritura real pasa por las funciones RPC).
 do $$
 declare t text;
 begin
   foreach t in array array['proceso_civil', 'proceso_penal', 'partes'] loop
     execute format('drop policy if exists %I on public.%I', t || '_leer', t);
     execute format(
-      'create policy %I on public.%I for select to authenticated using ((select public.es_aprobado()))',
+      'create policy %I on public.%I for select to authenticated using ((select public.puede_modificar()))',
       t || '_leer', t);
     execute format('drop policy if exists %I on public.%I', t || '_escribir', t);
     execute format(
       'create policy %I on public.%I for all to authenticated
-         using ((select public.es_aprobado()) and exists (
-           select 1 from public.procesos p
-           where p.id = proceso_id and (p.user_id is null or p.user_id = (select auth.uid()))))
-         with check ((select public.es_aprobado()) and exists (
-           select 1 from public.procesos p
-           where p.id = proceso_id and (p.user_id is null or p.user_id = (select auth.uid()))))',
+         using ((select public.puede_modificar()))
+         with check ((select public.puede_modificar()))',
       t || '_escribir', t);
   end loop;
 end;
@@ -401,10 +421,8 @@ begin
     returning id into v_id;
     v_creado := true;
   else
-    if v_dueno is not null and v_dueno is distinct from auth.uid() then
-      raise exception 'No puedes modificar el proceso %: pertenece a otro usuario', n ->> 'radicado'
-        using errcode = 'PT403';
-    end if;
+    -- Quien llega aquí ya puede modificar procesos de cualquiera (exigir_modificar); el responsable no cambia
+    -- (lo conserva el trigger fijar_propietario).
     update public.procesos
        set estado = n ->> 'estado', jurisdiccion = n ->> 'jurisdiccion', clasificacion = n ->> 'clasificacion',
            subclasificacion = n ->> 'subclasificacion', observaciones = n ->> 'observaciones'
@@ -443,25 +461,14 @@ end;
 $$;
 
 /**
- * Elimina varios procesos, todo o nada: si alguno pertenece a otro usuario lanza PT403
- * (con el primero de la lista) y no borra ninguno. Devuelve cuántos existían y se borraron.
+ * Elimina varios procesos (de cualquier responsable; quien llama ya pasó exigir_modificar). Devuelve cuántos
+ * existían y se borraron.
  */
 create or replace function privado.eliminar_varios(p_tipos text[], p_radicados text[]) returns integer
 language plpgsql set search_path = '' as $$
 declare
-  v_ajeno text;
   v_n integer;
 begin
-  select pr.radicado into v_ajeno
-  from unnest(p_tipos, p_radicados) with ordinality as x(tipo, radicado, i)
-  join public.procesos pr on pr.tipo = x.tipo and pr.radicado = privado.normalizar_radicado(x.radicado)
-  where pr.user_id is not null and pr.user_id <> auth.uid()
-  order by x.i
-  limit 1;
-  if v_ajeno is not null then
-    raise exception 'No puedes eliminar el proceso %: pertenece a otro usuario', v_ajeno using errcode = 'PT403';
-  end if;
-
   delete from public.procesos pr
   using unnest(p_tipos, p_radicados) as x(tipo, radicado)
   where pr.tipo = x.tipo and pr.radicado = privado.normalizar_radicado(x.radicado);
@@ -498,7 +505,8 @@ $$;
  * Procesos de los tipos indicados (null = todos) que cumplen los filtros del tablero. La usan la búsqueda,
  * el resumen y el gráfico por año, de modo que listados, indicadores y gráficos siempre cuadran.
  * Filtros (todos opcionales): q, radicado, nombre, identificacion, estado, jurisdiccion, clasificacion,
- * mios (true = solo los propios). SECURITY INVOKER: RLS se aplica igual que en una consulta directa.
+ * mios (true = solo los propios). SECURITY INVOKER: la llaman funciones SECURITY DEFINER, así que lee la tabla
+ * con los permisos del propietario; el control de acceso (cuenta aprobada, rol que solo consulta) va dentro.
  */
 create or replace function privado.filtrar_procesos(p_tipos text[], p_filtros jsonb)
 returns setof public.procesos
@@ -510,9 +518,16 @@ declare
   v_ident text := regexp_replace(privado.minus(f ->> 'identificacion'), '[\s.,]', '', 'g');
   v_nombre text := privado.minus(f ->> 'nombre');
   v_mios boolean := privado.minus(f ->> 'mios') is not distinct from 'true';
+  v_edita boolean := public.puede_modificar();
 begin
   if privado.minus(f ->> 'mios') not in ('true', 'false') then
     raise exception '"mios" debe ser true o false' using errcode = 'PT400';
+  end if;
+  -- Sin cuenta aprobada no hay nada. Quien solo consulta (rol usuario) debe buscar: sin ningún criterio de
+  -- búsqueda (texto, radicado, nombre o identificación) no ve procesos.
+  if not v_edita and not (public.es_aprobado()
+      and (v_q is not null or v_radicado is not null or v_ident is not null or v_nombre is not null)) then
+    return;
   end if;
   return query
     select pr.*
@@ -544,7 +559,7 @@ $$;
 create or replace function public.buscar_procesos(
   p_tipo text, p_filtros jsonb default '{}', p_limit integer default 50, p_offset integer default 0
 ) returns jsonb
-language plpgsql stable security invoker set search_path = '' as $$
+language plpgsql stable security definer set search_path = '' as $$
 declare v_resultado jsonb;
 begin
   -- Tope por consulta: la exportación completa la hace la API pidiendo páginas sucesivas.
@@ -571,11 +586,11 @@ begin
 end;
 $$;
 
-/** Un proceso por tipo y radicado; null si no existe (o no se puede ver). */
+/** Un proceso por tipo y radicado; null si no existe (o la cuenta no está aprobada). */
 create or replace function public.obtener_proceso(p_tipo text, p_radicado text) returns jsonb
-language sql stable security invoker set search_path = '' as $$
+language sql stable security definer set search_path = '' as $$
   select privado.proceso_json(pr) from public.procesos pr
-  where pr.tipo = p_tipo and pr.radicado = privado.normalizar_radicado(p_radicado);
+  where public.es_aprobado() and pr.tipo = p_tipo and pr.radicado = privado.normalizar_radicado(p_radicado);
 $$;
 
 /**
@@ -590,7 +605,7 @@ declare
   n jsonb;
   v_existe boolean;
 begin
-  perform privado.exigir_aprobado();
+  perform privado.exigir_modificar();
   n := privado.normalizar_proceso(p_tipo, p_proceso, p_radicado);
   v_existe := exists (select 1 from public.procesos where tipo = p_tipo and radicado = n ->> 'radicado');
   if p_radicado is null and v_existe then
@@ -608,7 +623,7 @@ $$;
 create or replace function public.eliminar_procesos(p_tipo text, p_radicados text[]) returns integer
 language plpgsql security definer set search_path = '' as $$
 begin
-  perform privado.exigir_aprobado();
+  perform privado.exigir_modificar();
   if p_radicados is null or cardinality(p_radicados) = 0 or exists (
     select 1 from unnest(p_radicados) r where r is null or btrim(r) = ''
   ) then
@@ -635,7 +650,7 @@ declare
   e jsonb;
   t text;
 begin
-  perform privado.exigir_aprobado();
+  perform privado.exigir_modificar();
   if p_modo not in ('upsert', 'sync', 'eliminar') then
     raise exception '"modo" debe ser uno de: upsert, sync, eliminar' using errcode = 'PT400';
   end if;
@@ -682,7 +697,7 @@ $$;
 drop function if exists public.resumen_procesos();
 create or replace function public.resumen_procesos(p_tipos text[] default null, p_filtros jsonb default '{}')
 returns table (tipo text, estado text, jurisdiccion text, propio boolean, total integer)
-language sql stable security invoker set search_path = '' as $$
+language sql stable security definer set search_path = '' as $$
   select pr.tipo, btrim(pr.estado), btrim(pr.jurisdiccion), (pr.user_id is not distinct from auth.uid()), count(*)::integer
   from privado.filtrar_procesos(p_tipos, p_filtros) pr
   group by 1, 2, 3, 4;
@@ -695,7 +710,7 @@ $$;
 drop function if exists public.procesos_por_anio();
 create or replace function public.procesos_por_anio(p_tipos text[] default null, p_filtros jsonb default '{}')
 returns table (anio integer, total integer)
-language sql stable security invoker set search_path = '' as $$
+language sql stable security definer set search_path = '' as $$
   select x.anio, count(*)::integer
   from (
     select (substring(regexp_replace(pr.radicado, '\s', '', 'g') from '^\d{12}(\d{4})\d{5}(?:\d{2})?$'))::integer as anio
@@ -763,10 +778,10 @@ begin
   if char_length(v_nombre) > 200 then
     raise exception 'El nombre no puede superar 200 caracteres' using errcode = 'PT400';
   end if;
-  if p_rol is not null and p_rol not in ('superadmin', 'usuario') then
-    raise exception '"rol" debe ser superadmin o usuario' using errcode = 'PT400';
+  if p_rol is not null and p_rol not in ('superadmin', 'funcionario', 'usuario') then
+    raise exception '"rol" debe ser superadmin, funcionario o usuario' using errcode = 'PT400';
   end if;
-  if p_rol = 'usuario' and p_id = auth.uid() then
+  if p_rol is not null and p_rol <> 'superadmin' and p_id = auth.uid() then
     raise exception 'No puedes quitarte a ti mismo el rol de administrador' using errcode = 'PT400';
   end if;
 
@@ -927,7 +942,7 @@ begin
     select p.oid::regprocedure from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'privado'
        or (n.nspname = 'public' and p.proname in (
-         'es_aprobado', 'es_superadmin', 'buscar_procesos', 'obtener_proceso', 'guardar_proceso',
+         'es_aprobado', 'es_superadmin', 'puede_modificar', 'buscar_procesos', 'obtener_proceso', 'guardar_proceso',
          'eliminar_procesos', 'importar_procesos', 'resumen_procesos', 'clasificaciones_procesos',
          'cambiar_estado_usuario', 'actualizar_perfil_usuario', 'restablecer_contrasena', 'eliminar_usuario', 'procesos_por_anio',
          'reasignar_procesos', 'reasignar_procesos_de_usuario', 'procesos_por_propietario'))
@@ -938,7 +953,7 @@ end;
 $$;
 
 grant execute on function
-  public.es_aprobado(), public.es_superadmin(),
+  public.es_aprobado(), public.es_superadmin(), public.puede_modificar(),
   public.buscar_procesos(text, jsonb, integer, integer), public.obtener_proceso(text, text),
   public.guardar_proceso(text, jsonb, text), public.eliminar_procesos(text, text[]),
   public.importar_procesos(jsonb, text[], text), public.resumen_procesos(text[], jsonb), public.clasificaciones_procesos(),

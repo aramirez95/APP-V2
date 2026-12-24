@@ -284,32 +284,22 @@ describe('autenticación y propiedad', () => {
     expect(deOtro.body.user_id).toBe(otroId);
   });
 
-  it('403 al eliminar un proceso ajeno; el dueño sí puede', async () => {
+  it('un funcionario elimina procesos ajenos', async () => {
     await api.crear('civil', { radicado: 'M 1' });
-
-    const res = await otro.eliminar('civil', 'M 1');
-    expect(res.status).toBe(403);
-    expect((await api.obtener('civil', 'M 1')).status).toBe(200);
-
-    expect((await api.eliminar('civil', 'M 1')).status).toBe(204);
+    expect((await otro.eliminar('civil', 'M 1')).status).toBe(204);
+    expect((await api.obtener('civil', 'M 1')).status).toBe(404);
   });
 
-  it('403 en eliminación masiva si alguno es ajeno, sin borrar nada', async () => {
+  it('eliminación masiva e importación en modo eliminar alcanzan procesos de todos', async () => {
     await api.crear('civil', { radicado: 'M 1' });
     await otro.crear('civil', { radicado: 'L 1' });
-
-    const res = await api.eliminarVarios('civil', ['M 1', 'L 1']);
-    expect(res.status).toBe(403);
-    expect((await api.listar('civil')).body.total).toBe(2);
-  });
-
-  it('403 en importación modo eliminar con radicados ajenos, sin borrar nada', async () => {
     await api.crear('civil', { radicado: 'A 1' });
     await otro.crear('civil', { radicado: 'A 2' });
 
+    expect((await api.eliminarVarios('civil', ['M 1', 'L 1'])).status).toBe(200);
     const res = await importar(await crearExcel({ civil: [civil('A 1'), civil('A 2')] }), 'eliminar');
-    expect(res.status).toBe(403);
-    expect((await api.listar('civil')).body.total).toBe(2);
+    expect(res.status).toBe(200);
+    expect((await api.listar('civil')).body.total).toBe(0);
   });
 
   it('sync solo elimina procesos propios y respeta los ajenos', async () => {
