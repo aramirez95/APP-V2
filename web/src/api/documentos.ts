@@ -1,5 +1,13 @@
 import type { Tipo } from '../lib/tipos';
 import { TIPOS } from '../lib/tipos';
+import {
+  IDENTIFICADA,
+  OFICIOS_PERTENENCIA,
+  esPertenencia,
+  partesFecha,
+  textosPartes,
+  type DatosPertenencia,
+} from '../lib/documentos/texto-pertenencia';
 import { MIME_EXCEL, MIME_WORD, guardarArchivo, nombreSeguro } from '../lib/documentos/archivo';
 import { cargarPlantilla } from '../lib/documentos/plantillas';
 import { ApiError, rpc } from './client';
@@ -84,6 +92,36 @@ export function validarOficio(d: DatosOficio): DatosOficio {
     correo: correo(texto(d.correo, 'correo', MAX_DESTINATARIO, false)),
     ciudad: texto(d.ciudad, 'ciudad', MAX_DESTINATARIO, true),
   };
+}
+
+/** Datos que se piden para los oficios de pertenencia; mismas reglas que valida la pantalla. */
+export function validarPertenencia(d: DatosPertenencia, conDocumentos: boolean): DatosPertenencia {
+  const fmi = (d.fmi ?? '').trim();
+  if (fmi === '') throw new ApiError(400, '"fmi" es obligatorio');
+  if (fmi.length > 50) throw new ApiError(400, '"fmi" no puede superar 50 caracteres');
+  const expedicion = (d.expedicion ?? '').trim();
+  if (expedicion.length > 100) throw new ApiError(400, '"expedicion" no puede superar 100 caracteres');
+  if (!Number.isInteger(d.primerOficio) || d.primerOficio < 1 || d.primerOficio > 99_990) {
+    throw new ApiError(400, '"primerOficio" debe ser un número entero entre 1 y 99990');
+  }
+  if (!partesFecha(d.fechaAuto ?? '')) throw new ApiError(400, '"fechaAuto" debe ser una fecha válida');
+  if (conDocumentos && !(IDENTIFICADA as readonly string[]).includes(d.identificada)) {
+    throw new ApiError(400, '"identificada" es obligatorio');
+  }
+  return { primerOficio: d.primerOficio, fechaAuto: d.fechaAuto, fmi, expedicion, identificada: d.identificada };
+}
+
+/** Genera los seis oficios de un proceso de pertenencia y descarga un .zip con ellos. */
+export async function oficiosPertenencia(radicado: string, datos: DatosPertenencia): Promise<void> {
+  const proceso = await obtener('civil', radicado);
+  if (!esPertenencia(proceso)) throw new ApiError(400, 'El proceso no es de pertenencia');
+  const d = validarPertenencia(datos, textosPartes(proceso, datos).conDocumentos);
+  const [{ generarOficiosPertenencia }, ...plantillas] = await Promise.all([
+    import('../lib/documentos/pertenencia'),
+    ...OFICIOS_PERTENENCIA.map((o) => cargarPlantilla(o.plantilla)),
+  ]);
+  const bytes = await generarOficiosPertenencia(proceso, plantillas, d);
+  guardarArchivo(bytes, `oficios-pertenencia-${nombreSeguro(proceso.radicado)}.zip`, 'application/zip');
 }
 
 export async function oficioCivil(radicado: string, datos: DatosOficio): Promise<void> {

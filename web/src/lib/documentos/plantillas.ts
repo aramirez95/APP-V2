@@ -1,6 +1,8 @@
 import { ApiError, NetworkError } from '../../api/client';
 
-export type NombrePlantilla = 'informe-secretarial.docx' | 'oficio-civil.docx';
+import { OFICIOS_PERTENENCIA } from './texto-pertenencia';
+
+export type NombrePlantilla = 'informe-secretarial.docx' | 'oficio-civil.docx' | (typeof OFICIOS_PERTENENCIA)[number]['plantilla'];
 
 const cache = new Map<NombrePlantilla, Promise<ArrayBuffer>>();
 

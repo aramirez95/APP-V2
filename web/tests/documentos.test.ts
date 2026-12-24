@@ -3,10 +3,18 @@ import { existsSync, readFileSync } from 'node:fs';
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
-import { validarCuerpoInforme, validarOficio } from '../src/api/documentos';
+import { validarCuerpoInforme, validarOficio, validarPertenencia } from '../src/api/documentos';
 import { generarExcel, leerExcel } from '../src/lib/documentos/excel';
 import { fechaLarga, generarInformeSecretarial } from '../src/lib/documentos/informe';
 import { generarOficioCivil } from '../src/lib/documentos/oficio';
+import { generarOficiosPertenencia } from '../src/lib/documentos/pertenencia';
+import {
+  OFICIOS_PERTENENCIA,
+  esPertenencia,
+  fechasAuto,
+  numeroEnLetras,
+  radicadoOficio,
+} from '../src/lib/documentos/texto-pertenencia';
 import type { Parte, Proceso } from '../src/lib/documentos/modelo';
 
 // Excel y Word se generan en el navegador (src/lib/documentos). Estas pruebas cubren la misma lógica que antes
@@ -279,5 +287,110 @@ describe('Excel', () => {
     expect(leido.errores).toEqual([]);
     expect(leido.tiposPresentes).toEqual(['civil', 'penal', 'tutela']);
     expect(leido.procesos.length).toBeGreaterThan(0);
+  });
+});
+
+describe('oficios de pertenencia', () => {
+  const pert = proceso({
+    tipo: 'civil',
+    radicado: '2587540890012025 00001',
+    subclasificacion: 'Pertenencia',
+    partes: [
+      parte('demandante', 1, 'Luz Mery Vargas Barrera', { tipo_identificacion: 'Cédula', identificacion: '35.507.065' }),
+      parte('demandado', 1, 'Herederos Indeterminados de Emilio Ávila Hernández (q.e.p.d.) y Todas las Personas que se crean con Derecho'),
+    ],
+  });
+  const datos = {
+    primerOficio: 387,
+    fechaAuto: '2026-09-03',
+    fmi: '156-118914',
+    expedicion: 'Bogotá',
+    identificada: 'identificada' as const,
+  };
+  const plantillas = OFICIOS_PERTENENCIA.map((o) => plantilla(o.plantilla));
+
+  it('esPertenencia: solo procesos civiles de subclasificación Pertenencia (sin importar mayúsculas ni tildes)', () => {
+    expect(esPertenencia({ tipo: 'civil', subclasificacion: 'Pertenencia' })).toBe(true);
+    expect(esPertenencia({ tipo: 'civil', subclasificacion: ' PERTENENCIA ' })).toBe(true);
+    expect(esPertenencia({ tipo: 'civil', subclasificacion: 'Ejecutivo' })).toBe(false);
+    expect(esPertenencia({ tipo: 'civil', subclasificacion: null })).toBe(false);
+    expect(esPertenencia({ tipo: 'penal', subclasificacion: 'Pertenencia' })).toBe(false);
+  });
+
+  it('escribe números, fechas y radicado como los oficios', () => {
+    expect(numeroEnLetras(3)).toBe('tres');
+    expect(numeroEnLetras(21)).toBe('veintiuno');
+    expect(numeroEnLetras(2026)).toBe('dos mil veintiséis');
+    expect(numeroEnLetras(1999)).toBe('mil novecientos noventa y nueve');
+    expect(numeroEnLetras(2100)).toBe('dos mil cien');
+    expect(fechasAuto('2026-09-03')).toEqual({
+      letras: 'tres (3) de septiembre de dos mil veintiséis (2026)',
+      corta: '03/09/2026',
+      larga: '03 de septiembre del 2026',
+    });
+    expect(fechasAuto('2026-12-01').letras).toBe('primero (1) de diciembre de dos mil veintiséis (2026)');
+    expect(radicadoOficio('2587540890012025 00001')).toBe('25875 40 89 001 2025 00001 00');
+    expect(radicadoOficio('25875408900120250000100')).toBe('25875 40 89 001 2025 00001 00');
+    expect(radicadoOficio('X-1')).toBe('X-1');
+  });
+
+  it('genera los seis oficios numerados en un zip, con los datos del proceso y sin marcadores', async () => {
+    const zip = await JSZip.loadAsync(await generarOficiosPertenencia(pert, plantillas, datos, new Date('2026-09-17T12:00:00')));
+    const nombres = Object.keys(zip.files).sort();
+    expect(nombres).toEqual([
+      'Oficio 00387 Agencia Nacional de Tierras 2587540890012025_00001.docx',
+      'Oficio 00388 Unidad de Victimas 2587540890012025_00001.docx',
+      'Oficio 00389 Superintendencia de Notariado y Registro 2587540890012025_00001.docx',
+      'Oficio 00390 IGAC 2587540890012025_00001.docx',
+      'Oficio 00391 Agencia Catastral 2587540890012025_00001.docx',
+      'Oficio 00392 ORIP Facatativa 2587540890012025_00001.docx',
+    ]);
+    for (const [i, n] of nombres.entries()) {
+      const texto = await textoDocx(await zip.file(n)!.async('uint8array'));
+      expect(texto, n).toContain(`OFICIO No. ${String(387 + i).padStart(5, '0')}`);
+      expect(texto).toContain('17 de septiembre de 2026');
+      expect(texto).toContain('Rad. 25875 40 89 001 2025 00001 00');
+      expect(texto).toContain('Luz Mery Vargas Barrera');
+      expect(texto).toContain('156-118914');
+      expect(texto).toContain('identificada con la C.C 35.507.065 expedida en Bogotá');
+      expect(texto).toContain('Herederos Indeterminados de Emilio Ávila Hernández');
+      expect(texto).not.toContain('{{');
+      expect(texto).not.toContain('00443');
+    }
+    // Los datos de cada oficio que dependen del auto: el 392 (ORIP) lo cita con otro formato de fecha.
+    expect(await textoDocx(await zip.file(nombres[0]!)!.async('uint8array'))).toContain('tres (3) de septiembre de dos mil veintiséis (2026)');
+    expect(await textoDocx(await zip.file(nombres[0]!)!.async('uint8array'))).toContain('auto admisorio del 03/09/2026');
+    expect(await textoDocx(await zip.file(nombres[5]!)!.async('uint8array'))).toContain('auto calendado 03 de septiembre del 2026');
+  });
+
+  it('con varios demandantes y sin cédula expedida redacta en plural', async () => {
+    const dos = proceso({
+      tipo: 'civil',
+      radicado: 'P 2',
+      subclasificacion: 'Pertenencia',
+      partes: [
+        parte('demandante', 1, 'Ana Pérez', { identificacion: '1.000' }),
+        parte('demandante', 2, 'Luis Gómez', { identificacion: '2.000' }),
+        parte('demandado', 1, 'Pedro Díaz'),
+      ],
+    });
+    const zip = await JSZip.loadAsync(
+      await generarOficiosPertenencia(dos, plantillas, { ...datos, expedicion: '', identificada: 'identificados' }),
+    );
+    const primero = Object.keys(zip.files).sort()[0]!;
+    const texto = await textoDocx(await zip.file(primero)!.async('uint8array'));
+    expect(texto).toContain('demandantes Ana Pérez y Luis Gómez, identificados con C.C 1.000 y C.C 2.000, y como demandado Pedro Díaz');
+    expect(texto).not.toContain('expedid');
+    expect(texto).toContain('Rad. P 2');
+  });
+
+  it('valida los datos que se piden', () => {
+    expect(validarPertenencia({ ...datos, fmi: ' 156-1 ' }, true).fmi).toBe('156-1');
+    expect(() => validarPertenencia({ ...datos, fmi: ' ' }, true)).toThrow('"fmi" es obligatorio');
+    expect(() => validarPertenencia({ ...datos, primerOficio: 0 }, true)).toThrow('"primerOficio"');
+    expect(() => validarPertenencia({ ...datos, primerOficio: 1.5 }, true)).toThrow('"primerOficio"');
+    expect(() => validarPertenencia({ ...datos, fechaAuto: '2026-02-31' }, true)).toThrow('"fechaAuto"');
+    expect(() => validarPertenencia({ ...datos, identificada: '' }, true)).toThrow('"identificada" es obligatorio');
+    expect(validarPertenencia({ ...datos, identificada: '' }, false).identificada).toBe('');
   });
 });

@@ -66,6 +66,9 @@ export const descargarInformeSecretarial = (token: string, tipo: Tipo, radicado:
 
 export type DatosOficio = navegador.DatosOficio;
 
+/** Genera y descarga (.zip) los seis oficios de un proceso civil de pertenencia. Siempre en el navegador. */
+export const descargarOficiosPertenencia = navegador.oficiosPertenencia;
+
 /** Genera y descarga el oficio (.docx) de un proceso civil con el asunto y el contenido indicados. */
 export const descargarOficio = (token: string, radicado: string, datos: DatosOficio) =>
   !viaApi()

@@ -161,6 +161,60 @@ describe('informe secretarial y oficio en el navegador', () => {
   });
 });
 
+describe('oficios de pertenencia en el navegador', () => {
+  const pertenencia = procesoEjemplo('2587540890012025 00001', {
+    subclasificacion: 'Pertenencia',
+    partes: [
+      { rol: 'demandante', orden: 1, nombre: 'Luz Mery Vargas Barrera', identificacion: '35.507.065', tipo_identificacion: 'Cédula' },
+      { rol: 'demandado', orden: 1, nombre: 'Herederos Indeterminados de Emilio' },
+    ],
+  });
+  const ejecutivo = procesoEjemplo('2587 0002', { id: 2, subclasificacion: 'Ejecutivo' });
+  const escribir = (nombre: string, valor: string) => fireEvent.change(screen.getByLabelText(nombre), { target: { value: valor } });
+
+  it('el botón solo aparece en los procesos civiles de pertenencia', async () => {
+    instalarApi(plantillas, lista('civil', [pertenencia, ejecutivo]));
+    await montar();
+    expect(await screen.findByRole('button', { name: 'Oficios de pertenencia 2587540890012025 00001' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Oficios de pertenencia 2587 0002' })).not.toBeInTheDocument();
+  });
+
+  it('pide los datos, valida lo obligatorio y descarga un .zip con los seis oficios', async () => {
+    instalarApi(plantillas, lista('civil', [pertenencia]), (l) =>
+      esRpc(l, 'obtener_proceso') ? { status: 200, body: pertenencia } : undefined,
+    );
+    await montar();
+    fireEvent.click(await screen.findByRole('button', { name: 'Oficios de pertenencia 2587540890012025 00001' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Generar y descargar (.zip)' }));
+    expect(screen.getByText('Escribe el número del primer oficio.')).toBeInTheDocument();
+    expect(screen.getByText('Indica la fecha del auto.')).toBeInTheDocument();
+    expect(screen.getByText('El folio de matrícula es obligatorio.')).toBeInTheDocument();
+    expect(screen.getByText('Elige cómo se redacta.')).toBeInTheDocument();
+    expect(descargas()).toHaveLength(0);
+
+    escribir('Número del primer oficio', '387');
+    expect(screen.getByText('Se numerarán del 00387 al 00392.')).toBeInTheDocument();
+    escribir('Fecha del auto admisorio', '2026-09-03');
+    escribir('Folio de matrícula inmobiliaria (FMI)', '156-118914');
+    escribir('Redacción de la identificación', 'identificada');
+    escribir('Cédula expedida en (opcional)', 'Bogotá');
+    fireEvent.click(screen.getByRole('button', { name: 'Generar y descargar (.zip)' }));
+
+    await waitFor(() => expect(descargas()).toHaveLength(1), { timeout: 5000 });
+    const [bytes, nombre, tipo] = descargas()[0]!;
+    expect(nombre).toBe('oficios-pertenencia-2587540890012025_00001.zip');
+    expect(tipo).toBe('application/zip');
+    const zip = await JSZip.loadAsync(bytes);
+    expect(Object.keys(zip.files)).toHaveLength(6);
+    const primero = Object.keys(zip.files).sort()[0]!;
+    const texto = await textoDocx(await zip.file(primero)!.async('uint8array'));
+    expect(texto).toContain('OFICIO No. 00387');
+    expect(texto).toContain('identificada con la C.C 35.507.065 expedida en Bogotá');
+    expect(texto).toContain('Rad. 25875 40 89 001 2025 00001 00');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+});
+
 describe('plantillas', () => {
   it('avisa si la plantilla no está (p. ej. el servidor devuelve index.html) o no hay red', async () => {
     vi.resetModules();

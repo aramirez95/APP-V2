@@ -8,11 +8,13 @@ import { useAuth } from '../auth/AuthContext';
 import { Estado } from './Estado';
 import { InformePanel } from './InformePanel';
 import { OficioPanel } from './OficioPanel';
+import { PertenenciaPanel } from './PertenenciaPanel';
 import { Radicado } from './Radicado';
 import { ConAyuda } from './ConAyuda';
 import { Reasignar } from './Reasignar';
 import { useApi } from '../hooks/useApi';
 import { mensajeDeCarga } from '../lib/errores';
+import { esPertenencia } from '../lib/documentos/texto-pertenencia';
 import { puedeModificar } from '../lib/permisos';
 import { DESCRIPCION_TIPO, ETIQUETA_TIPO, type Tipo } from '../lib/tipos';
 
@@ -50,6 +52,7 @@ export function TipoSeccion({ tipo, filtros, recarga, equipo, onReasignado }: Pr
   const [errorEliminar, setErrorEliminar] = useState<string | null>(null);
   const [oficioDe, setOficioDe] = useState<Proceso | null>(null);
   const [informeDe, setInformeDe] = useState<Proceso | null>(null);
+  const [pertenenciaDe, setPertenenciaDe] = useState<Proceso | null>(null);
   const [seleccion, setSeleccion] = useState<string[]>([]);
   const [verReasignar, setVerReasignar] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -115,6 +118,7 @@ export function TipoSeccion({ tipo, filtros, recarga, equipo, onReasignado }: Pr
   function abrirInforme(p: Proceso) {
     setErrorEliminar(null);
     setOficioDe(null);
+    setPertenenciaDe(null);
     setInformeDe(p);
   }
 
@@ -180,6 +184,9 @@ export function TipoSeccion({ tipo, filtros, recarga, equipo, onReasignado }: Pr
                 </>
               )}
             </div>
+          )}
+          {pertenenciaDe && (
+            <PertenenciaPanel key={pertenenciaDe.id} proceso={pertenenciaDe} onCerrar={() => setPertenenciaDe(null)} />
           )}
           {informeDe && (
             <InformePanel key={informeDe.id} token={token!} proceso={informeDe} onCerrar={() => setInformeDe(null)} />
@@ -264,10 +271,27 @@ export function TipoSeccion({ tipo, filtros, recarga, equipo, onReasignado }: Pr
                               aria-label={`Oficio ${p.radicado}`}
                               onClick={() => {
                                 setInformeDe(null);
+                                setPertenenciaDe(null);
                                 setOficioDe(p);
                               }}
                             >
                               Oficio
+                            </button>
+                          </ConAyuda>
+                        )}
+                        {esPertenencia(p) && (
+                          <ConAyuda texto="Genera de una vez los seis oficios de pertenencia de este proceso (Tierras, Víctimas, Notariado, IGAC, Catastro y ORIP) en un .zip.">
+                            <button
+                              type="button"
+                              className="accion accion-oficio"
+                              aria-label={`Oficios de pertenencia ${p.radicado}`}
+                              onClick={() => {
+                                setInformeDe(null);
+                                setOficioDe(null);
+                                setPertenenciaDe(p);
+                              }}
+                            >
+                              Pertenencia
                             </button>
                           </ConAyuda>
                         )}
