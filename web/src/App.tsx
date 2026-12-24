@@ -3,6 +3,7 @@ import { PublicOnly, RequireAuth, RequireModificar, RequireSuperadmin } from './
 import { Layout } from './components/Layout';
 import { BancosPage } from './pages/BancosPage';
 import { CuentaPage } from './pages/CuentaPage';
+import { EstadosPage } from './pages/EstadosPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { LoginPage } from './pages/LoginPage';
 import { ProcesoEditarPage } from './pages/ProcesoEditarPage';
@@ -24,6 +25,7 @@ export function App() {
           <Route path="/tablero" element={<DashboardPage />} />
           <Route path="/bancos" element={<BancosPage />} />
           <Route element={<RequireModificar />}>
+            <Route path="/estados" element={<EstadosPage />} />
             <Route path="/registros/:tipo/nuevo" element={<ProcesoNuevoPage />} />
             <Route path="/registros/:tipo/:radicado/editar" element={<ProcesoEditarPage />} />
           </Route>
