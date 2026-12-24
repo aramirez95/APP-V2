@@ -127,7 +127,7 @@ describe('ayuda de las acciones', () => {
       expect(el).not.toBeNull();
       return el!;
     }, { timeout: 3000 });
-    expect(flotante).toHaveTextContent('Descarga en Word el informe secretarial');
+    expect(flotante).toHaveTextContent('Abre el informe secretarial');
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(document.querySelector('.ayuda-flotante')).toBeNull();
   });

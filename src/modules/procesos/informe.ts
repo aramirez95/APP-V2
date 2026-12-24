@@ -71,17 +71,27 @@ export function cuerpoInforme(proceso: Proceso): string {
 }
 
 /** Genera el .docx del informe secretarial a partir de la plantilla `templates/informe-secretarial.docx`. */
-export async function generarInformeSecretarial(proceso: Proceso, hoy: Date = new Date()): Promise<Buffer> {
+/** Texto para un <w:t>: escapado, y cada salto de línea pasa a ser un salto de línea de Word. */
+function textoWord(s: string): string {
+  return s
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((l) => escapar(l))
+    .join('</w:t><w:br/><w:t xml:space="preserve">');
+}
+
+/** `cuerpo` sustituye al texto propuesto (revisado o editado por la persona antes de generar). */
+export async function generarInformeSecretarial(proceso: Proceso, hoy: Date = new Date(), cuerpo?: string): Promise<Buffer> {
   const zip = await JSZip.loadAsync(await readFile(PLANTILLA));
   const archivo = zip.file('word/document.xml');
   if (!archivo) throw new Error('La plantilla del informe no es un .docx válido');
   const valores: Record<string, string> = {
     fecha: fechaLarga(hoy),
     radicado: proceso.radicado,
-    cuerpo: cuerpoInforme(proceso),
+    cuerpo: cuerpo ?? cuerpoInforme(proceso),
   };
   const xml = (await archivo.async('string')).replace(/\{\{(\w+)\}\}/g, (marca, clave: string) =>
-    clave in valores ? escapar(valores[clave]!) : marca,
+    clave === 'cuerpo' ? textoWord(valores.cuerpo!) : clave in valores ? escapar(valores[clave]!) : marca,
   );
   zip.file('word/document.xml', xml);
   return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });

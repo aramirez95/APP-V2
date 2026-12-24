@@ -17,6 +17,7 @@ const MAX_ASUNTO = 300;
 const MAX_CONTENIDO = 10_000;
 const MAX_NUMERO_OFICIO = 30;
 const MAX_DESTINATARIO = 150;
+export const MAX_CUERPO_INFORME = 5_000;
 
 const normalizar = (radicado: string) => radicado.trim().replace(/\s+/g, ' ');
 
@@ -26,13 +27,24 @@ async function obtener(tipo: Tipo, radicado: string): Promise<Proceso> {
   return proceso;
 }
 
-export async function informeSecretarial(tipo: Tipo, radicado: string): Promise<void> {
+/** Texto editado del informe: si se envía no puede estar vacío ni pasar del máximo. */
+export function validarCuerpoInforme(cuerpo: string | undefined): string | undefined {
+  if (cuerpo === undefined) return undefined;
+  const t = cuerpo.trim();
+  if (t === '') throw new ApiError(400, '"cuerpo" es obligatorio');
+  if (t.length > MAX_CUERPO_INFORME) throw new ApiError(400, `"cuerpo" no puede superar ${MAX_CUERPO_INFORME} caracteres`);
+  return t;
+}
+
+/** `cuerpo` es el texto que la persona revisó o editó; sin él se usa el propuesto. */
+export async function informeSecretarial(tipo: Tipo, radicado: string, cuerpo?: string): Promise<void> {
+  const texto = validarCuerpoInforme(cuerpo);
   const proceso = await obtener(tipo, radicado);
   const [{ generarInformeSecretarial }, plantilla] = await Promise.all([
     import('../lib/documentos/informe'),
     cargarPlantilla('informe-secretarial.docx'),
   ]);
-  const bytes = await generarInformeSecretarial(proceso, plantilla);
+  const bytes = await generarInformeSecretarial(proceso, plantilla, new Date(), texto);
   guardarArchivo(bytes, `informe-secretarial-${nombreSeguro(proceso.radicado)}.docx`, MIME_WORD);
 }
 

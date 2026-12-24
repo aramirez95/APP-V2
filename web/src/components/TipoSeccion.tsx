@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { reasignarProcesos, type UsuarioAdmin } from '../api/admin';
-import { descargarInformeSecretarial, eliminarProceso, listarProcesos } from '../api/procesos';
+import { eliminarProceso, listarProcesos } from '../api/procesos';
 import { ApiError } from '../api/client';
 import type { Filtros, Parte, Proceso } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { Estado } from './Estado';
+import { InformePanel } from './InformePanel';
 import { OficioPanel } from './OficioPanel';
 import { Radicado } from './Radicado';
 import { ConAyuda } from './ConAyuda';
@@ -47,8 +48,8 @@ export function TipoSeccion({ tipo, filtros, recarga, equipo, onReasignado }: Pr
   const [pagina, setPagina] = useState(0);
   const [confirmando, setConfirmando] = useState<number | null>(null);
   const [errorEliminar, setErrorEliminar] = useState<string | null>(null);
-  const [generando, setGenerando] = useState<number | null>(null);
   const [oficioDe, setOficioDe] = useState<Proceso | null>(null);
+  const [informeDe, setInformeDe] = useState<Proceso | null>(null);
   const [seleccion, setSeleccion] = useState<string[]>([]);
   const [verReasignar, setVerReasignar] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -111,16 +112,10 @@ export function TipoSeccion({ tipo, filtros, recarga, equipo, onReasignado }: Pr
     }
   }
 
-  async function generarInforme(p: Proceso) {
+  function abrirInforme(p: Proceso) {
     setErrorEliminar(null);
-    setGenerando(p.id);
-    try {
-      await descargarInformeSecretarial(token!, tipo, p.radicado);
-    } catch (err) {
-      setErrorEliminar(`No se pudo generar el informe de ${p.radicado}: ${mensajeDeCarga(err as Error)}`);
-    } finally {
-      setGenerando(null);
-    }
+    setOficioDe(null);
+    setInformeDe(p);
   }
 
   const total = data?.total ?? 0;
@@ -186,6 +181,9 @@ export function TipoSeccion({ tipo, filtros, recarga, equipo, onReasignado }: Pr
               )}
             </div>
           )}
+          {informeDe && (
+            <InformePanel key={informeDe.id} token={token!} proceso={informeDe} onCerrar={() => setInformeDe(null)} />
+          )}
           {oficioDe && (
             <OficioPanel key={oficioDe.id} token={token!} proceso={oficioDe} onCerrar={() => setOficioDe(null)} />
           )}
@@ -248,15 +246,14 @@ export function TipoSeccion({ tipo, filtros, recarga, equipo, onReasignado }: Pr
                     <td className="celda-fecha">{fecha(p.updated_at)}</td>
                     <td className="celda-acciones">
                       <div className="acciones-proceso">
-                        <ConAyuda texto="Descarga en Word el informe secretarial de este proceso, listo para firmar.">
+                        <ConAyuda texto="Abre el informe secretarial de este proceso para revisar o editar su texto y descargarlo en Word.">
                           <button
                             type="button"
                             className="accion accion-informe"
                             aria-label={`Informe secretarial ${p.radicado}`}
-                            disabled={generando === p.id}
-                            onClick={() => generarInforme(p)}
+                            onClick={() => abrirInforme(p)}
                           >
-                            {generando === p.id ? 'Generando…' : 'Informe'}
+                            Informe
                           </button>
                         </ConAyuda>
                         {tipo === 'civil' && (
@@ -265,7 +262,10 @@ export function TipoSeccion({ tipo, filtros, recarga, equipo, onReasignado }: Pr
                               type="button"
                               className="accion accion-oficio"
                               aria-label={`Oficio ${p.radicado}`}
-                              onClick={() => setOficioDe(p)}
+                              onClick={() => {
+                                setInformeDe(null);
+                                setOficioDe(p);
+                              }}
                             >
                               Oficio
                             </button>

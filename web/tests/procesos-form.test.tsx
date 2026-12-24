@@ -312,9 +312,27 @@ describe('informe secretarial', () => {
     );
     await montar('/tablero');
     fireEvent.click(await screen.findByRole('button', { name: 'Informe secretarial 2587 0001' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Generar y descargar' }));
     await waitFor(() =>
       expect(llamadas.some((l) => ruta(l) === '/procesos/civil/2587%200001/informe-secretarial')).toBe(true),
     );
+    // Sin editar el texto propuesto se pide el informe por GET, como siempre.
+    expect(llamadas.find((l) => ruta(l).endsWith('/informe-secretarial'))!.metodo).toBe('GET');
+  });
+
+  it('con el texto editado lo envía a la API (POST con "cuerpo")', async () => {
+    vi.stubEnv('VITE_DOCUMENTOS', 'api');
+    URL.createObjectURL = () => 'blob:informe';
+    URL.revokeObjectURL = () => {};
+    const { llamadas } = instalarApi(lista('civil', [procesoEjemplo('2587 0001')]));
+    await montar('/tablero');
+    fireEvent.click(await screen.findByRole('button', { name: 'Informe secretarial 2587 0001' }));
+    escribir('Texto del informe', 'Texto corregido.');
+    fireEvent.click(screen.getByRole('button', { name: 'Generar y descargar' }));
+    await waitFor(() => expect(llamadas.some((l) => ruta(l).endsWith('/informe-secretarial'))).toBe(true));
+    const l = llamadas.find((x) => ruta(x).endsWith('/informe-secretarial'))!;
+    expect(l.metodo).toBe('POST');
+    expect(l.body).toEqual({ cuerpo: 'Texto corregido.' });
   });
 
   it('muestra el error si la generación falla', async () => {
@@ -324,6 +342,7 @@ describe('informe secretarial', () => {
     );
     await montar('/tablero');
     fireEvent.click(await screen.findByRole('button', { name: 'Informe secretarial 2587 0001' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Generar y descargar' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo generar el informe de 2587 0001');
   });
 });

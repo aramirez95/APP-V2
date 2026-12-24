@@ -83,6 +83,21 @@ describe('GET /procesos/:tipo/:radicado/informe-secretarial', () => {
     );
   });
 
+  it('POST genera el informe con el texto editado; sin cuerpo usa el propuesto; lo vacío o excesivo es 400', async () => {
+    await creado(nav.crear('civil', { radicado: 'E-1', partes: partes(['demandante', 'Ana'], ['demandado', 'Luis']) }));
+    const url = '/procesos/civil/E-1/informe-secretarial';
+    const editado = await ana.post(url).send({ cuerpo: 'Texto editado & <ok>.\nOtra línea.' }).buffer().parse(binario).expect(200);
+    const texto = await textoDocx(editado.body as Buffer);
+    expect(texto).toContain('Texto editado & <ok>.Otra línea.');
+    expect(texto).not.toContain('En la fecha ingresa al Despacho');
+    const propuesto = await ana.post(url).send({}).buffer().parse(binario).expect(200);
+    expect(await textoDocx(propuesto.body as Buffer)).toContain('En la fecha ingresa al Despacho');
+    await ana.post(url).send({ cuerpo: '   ' }).expect(400);
+    await ana.post(url).send({ cuerpo: 'x'.repeat(5_001) }).expect(400);
+    await ana.post(url).send({ cuerpo: 5 }).expect(400);
+    await request(app).post(url).send({ cuerpo: 'a' }).expect(401);
+  });
+
   it('responde 404 si el proceso no existe y 401 sin token', async () => {
     await ana.get('/procesos/civil/NOPE/informe-secretarial').expect(404);
     await request(app).get('/procesos/civil/NOPE/informe-secretarial').expect(401);

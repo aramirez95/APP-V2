@@ -1,4 +1,4 @@
-import { Router, type Request } from 'express';
+import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
 import type { ClienteDatos } from '../../shared/datos.js';
 import { HttpError } from '../../shared/http-error.js';
@@ -6,7 +6,7 @@ import { generarExcel, leerExcel } from './excel.js';
 import { generarInformeSecretarial } from './informe.js';
 import { generarOficioCivil } from './oficio.js';
 import { TIPOS, isTipo, normalizarRadicado, type Proceso, type Tipo } from './types.js';
-import { parseOficioBody } from './validation.js';
+import { parseInformeBody, parseOficioBody } from './validation.js';
 
 // El resto de operaciones (listar, crear, editar, eliminar) las hace el navegador directamente con
 // supabase-js. Aquí solo queda lo que necesita el servidor: leer/escribir Excel y generar Word.
@@ -121,15 +121,18 @@ export function procesosRouter(): Router {
   });
 
   // Informe secretarial en Word, rellenado con los datos del proceso.
-  router.get('/:tipo/:radicado/informe-secretarial', async (req, res) => {
+  // GET: texto propuesto. POST con { cuerpo }: el mismo informe con el texto que la persona revisó o editó.
+  const informe = async (req: Request, res: Response, cuerpo?: string) => {
     const proceso = await obtener(req, tipoDe(req));
-    const buffer = await generarInformeSecretarial(proceso);
+    const buffer = await generarInformeSecretarial(proceso, new Date(), cuerpo);
     res
       .status(200)
       .type(WORD)
       .set('Content-Disposition', `attachment; filename="informe-secretarial-${nombreSeguro(proceso.radicado)}.docx"`)
       .send(buffer);
-  });
+  };
+  router.get('/:tipo/:radicado/informe-secretarial', (req, res) => informe(req, res));
+  router.post('/:tipo/:radicado/informe-secretarial', (req, res) => informe(req, res, parseInformeBody(req.body)));
 
   // Oficio en Word de un proceso civil; el usuario aporta número, asunto y contenido.
   router.post('/civil/:radicado/oficio', async (req, res) => {

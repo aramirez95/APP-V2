@@ -54,13 +54,14 @@ export function importarExcel(token: string, archivo: File, modo: ModoImportacio
 const ruta = (tipo: Tipo, radicado: string) => `/procesos/${tipo}/${encodeURIComponent(radicado)}`;
 
 /** Descarga el informe secretarial (.docx) del proceso. */
-export const descargarInformeSecretarial = (token: string, tipo: Tipo, radicado: string) =>
+export const descargarInformeSecretarial = (token: string, tipo: Tipo, radicado: string, cuerpo?: string) =>
   !viaApi()
-    ? navegador.informeSecretarial(tipo, radicado)
+    ? navegador.informeSecretarial(tipo, radicado, cuerpo)
     : descargar(
         `${ruta(tipo, radicado)}/informe-secretarial`,
         token,
         `informe-secretarial-${radicado.replace(/[^\w-]+/g, '_')}.docx`,
+        cuerpo === undefined ? undefined : { method: 'POST', body: { cuerpo } },
       );
 
 export type DatosOficio = navegador.DatosOficio;

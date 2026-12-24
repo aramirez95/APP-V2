@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
-import { validarOficio } from '../src/api/documentos';
+import { validarCuerpoInforme, validarOficio } from '../src/api/documentos';
 import { generarExcel, leerExcel } from '../src/lib/documentos/excel';
 import { fechaLarga, generarInformeSecretarial } from '../src/lib/documentos/informe';
 import { generarOficioCivil } from '../src/lib/documentos/oficio';
@@ -76,6 +76,20 @@ describe('informe secretarial', () => {
     );
     expect(texto).toContain('Informe secretarial:');
     expect(texto).not.toContain('{{');
+  });
+
+  it('usa el texto editado en lugar del propuesto, con escape y saltos de línea', async () => {
+    const p = proceso({ tipo: 'civil', radicado: 'X 1', partes: [parte('demandante', 1, 'Ana'), parte('demandado', 1, 'Luis')] });
+    const texto = await textoDocx(
+      await generarInformeSecretarial(p, INFORME, hoy, 'Texto editado & <revisado>.\nSegunda línea.'),
+    );
+    expect(texto).toContain('Texto editado & <revisado>.Segunda línea.');
+    expect(texto).not.toContain('En la fecha ingresa al Despacho');
+    expect(texto).not.toContain('{{');
+    expect(validarCuerpoInforme(undefined)).toBeUndefined();
+    expect(validarCuerpoInforme('  hola  ')).toBe('hola');
+    expect(() => validarCuerpoInforme('   ')).toThrow('"cuerpo" es obligatorio');
+    expect(() => validarCuerpoInforme('x'.repeat(5_001))).toThrow('"cuerpo" no puede superar 5000');
   });
 
   it('redacta el cuerpo según el tipo (tutela y penal) y pluraliza las partes', async () => {

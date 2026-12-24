@@ -62,6 +62,10 @@ describe('informe secretarial y oficio en el navegador', () => {
     );
     await montar();
     fireEvent.click(await screen.findByRole('button', { name: 'Informe secretarial 2587 0001' }));
+    // Primero se muestra el texto propuesto para revisarlo; nada se descarga hasta confirmar.
+    expect((screen.getByLabelText('Texto del informe') as HTMLTextAreaElement).value).toContain('Bancolombia SA');
+    expect(descargas()).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Generar y descargar' }));
 
     await waitFor(() => expect(descargas()).toHaveLength(1));
     const [bytes, nombre, tipo] = descargas()[0]!;
@@ -81,8 +85,35 @@ describe('informe secretarial y oficio en el navegador', () => {
     instalarApi(plantillas, lista('civil', [civil]), (l) => (esRpc(l, 'obtener_proceso') ? { status: 200, body: null } : undefined));
     await montar();
     fireEvent.click(await screen.findByRole('button', { name: 'Informe secretarial 2587 0001' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Generar y descargar' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo generar el informe de 2587 0001: Proceso no encontrado');
     expect(descargas()).toHaveLength(0);
+  });
+
+  it('el informe permite editar el texto antes de generar, restaurar el propuesto y exige que no quede vacío', async () => {
+    instalarApi(plantillas, lista('civil', [civil]), (l) => (esRpc(l, 'obtener_proceso') ? { status: 200, body: civil } : undefined));
+    await montar();
+    fireEvent.click(await screen.findByRole('button', { name: 'Informe secretarial 2587 0001' }));
+    const caja = screen.getByLabelText('Texto del informe');
+    const propuesto = (caja as HTMLTextAreaElement).value;
+
+    fireEvent.change(caja, { target: { value: '   ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Generar y descargar' }));
+    expect(screen.getByText('El texto del informe es obligatorio.')).toBeInTheDocument();
+    expect(descargas()).toHaveLength(0);
+
+    fireEvent.change(caja, { target: { value: 'Texto corregido por la secretaria.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Restaurar el texto propuesto' }));
+    expect(caja).toHaveValue(propuesto);
+
+    fireEvent.change(caja, { target: { value: 'Texto corregido por la secretaria.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Generar y descargar' }));
+    await waitFor(() => expect(descargas()).toHaveLength(1));
+    const texto = await textoDocx(descargas()[0]![0]);
+    expect(texto).toContain('Informe secretarial:');
+    expect(texto).toContain('Texto corregido por la secretaria.');
+    expect(texto).not.toContain('En la fecha ingresa al Despacho');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
   it('el oficio usa los datos escritos, valida lo obligatorio y descarga el .docx', async () => {

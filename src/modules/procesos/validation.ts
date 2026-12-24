@@ -10,6 +10,17 @@ const MAX_ASUNTO = 300;
 const MAX_CONTENIDO = 10_000;
 const MAX_NUMERO_OFICIO = 30;
 const MAX_DESTINATARIO = 150;
+export const MAX_CUERPO_INFORME = 5_000;
+
+/** Texto editado del informe secretarial (obligatorio si se envía). */
+export function parseInformeBody(body: unknown): string | undefined {
+  if (body === undefined || body === null || (esObjeto(body) && body.cuerpo === undefined)) return undefined;
+  if (!esObjeto(body) || typeof body.cuerpo !== 'string') throw new HttpError(400, '"cuerpo" debe ser texto');
+  const t = body.cuerpo.trim();
+  if (t === '') throw new HttpError(400, '"cuerpo" es obligatorio');
+  if (t.length > MAX_CUERPO_INFORME) throw new HttpError(400, `"cuerpo" no puede superar ${MAX_CUERPO_INFORME} caracteres`);
+  return t;
+}
 
 /** Datos del oficio: asunto y contenido obligatorios; número de oficio opcional. */
 export function parseOficioBody(body: unknown): {
