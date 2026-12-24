@@ -48,6 +48,8 @@ export interface Catalogos {
   jurisdicciones: string[];
   clasificaciones: string[];
   subclasificaciones: string[];
+  /** Combinaciones que existen (etiquetas ya unificadas); vacío si no se pudieron leer: entonces no hay cascada. */
+  combinaciones: { jurisdiccion: string; clasificacion: string; subclasificacion: string }[];
   autosSeguirAdelante: string[];
 }
 

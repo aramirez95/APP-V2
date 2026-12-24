@@ -265,6 +265,54 @@ revoke all on public.profiles, public.procesos, public.proceso_civil, public.pro
 grant select on public.profiles, public.procesos, public.proceso_civil, public.proceso_penal, public.partes
   to authenticated;
 
+-- ---------------------------------------------------------------------------------- bancos
+-- Directorio de bancos con los correos para notificaciones judiciales y embargos. Lo lee toda cuenta aprobada
+-- (incluido el rol usuario); solo lo modifican superadmin y funcionario.
+create table if not exists public.bancos (
+  id                 bigint generated always as identity primary key,
+  nombre             text not null check (btrim(nombre) <> '' and length(nombre) <= 150),
+  correo_judicial    text check (correo_judicial is null or (length(correo_judicial) <= 200 and correo_judicial ~* '^[^@\s]+@[^@\s]+\.[^@\s]+$')),
+  correo_embargos    text check (correo_embargos is null or (length(correo_embargos) <= 200 and correo_embargos ~* '^[^@\s]+@[^@\s]+\.[^@\s]+$')),
+  activo             boolean not null default true,
+  observaciones      text check (observaciones is null or length(observaciones) <= 1000),
+  updated_at         timestamptz not null default now()
+);
+create unique index if not exists bancos_nombre_uq on public.bancos (lower(btrim(nombre)));
+
+alter table public.bancos enable row level security;
+drop policy if exists bancos_leer on public.bancos;
+create policy bancos_leer on public.bancos for select to authenticated using ((select public.es_aprobado()));
+drop policy if exists bancos_escribir on public.bancos;
+create policy bancos_escribir on public.bancos for all to authenticated
+  using ((select public.puede_modificar())) with check ((select public.puede_modificar()));
+revoke all on public.bancos from anon, authenticated;
+grant select, insert, update, delete on public.bancos to authenticated;
+
+create or replace function privado.bancos_tocar() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  new.nombre := btrim(new.nombre);
+  new.updated_at := now();
+  return new;
+end;
+$$;
+drop trigger if exists lbs_bancos_tocar on public.bancos;
+create trigger lbs_bancos_tocar before insert or update on public.bancos
+  for each row execute function privado.bancos_tocar();
+
+-- Bancos de Colombia (establecimientos bancarios). Solo los nombres: los correos los completa el despacho
+-- con la información oficial de cada entidad. No sobrescribe nada si el banco ya existe.
+insert into public.bancos (nombre)
+select n from unnest(array[
+  'Banco de Bogotá', 'Banco Popular', 'Bancolombia', 'Banco Itaú', 'Scotiabank Colpatria', 'Banco Davivienda',
+  'Banco de Occidente', 'Banco Caja Social', 'Banco AV Villas', 'Banco Agrario de Colombia', 'BBVA Colombia',
+  'Banco GNB Sudameris', 'Banco Falabella', 'Banco Pichincha', 'Banco Santander de Negocios Colombia',
+  'Banco Mundo Mujer', 'Bancamía', 'Banco W', 'Banco Finandina', 'Banco Serfinanza',
+  'Banco Cooperativo Coopcentral', 'Banco Credifinanciera', 'Bancoomeva', 'Lulo Bank', 'Citibank Colombia',
+  'Banco J.P. Morgan Colombia', 'Banco BTG Pactual Colombia', 'Bancoldex'
+]) as n
+where not exists (select 1 from public.bancos b where lower(btrim(b.nombre)) = lower(n));
+
 -- ------------------------------------------------------------- funciones internas (privado)
 
 /** Texto en minúsculas sin espacios alrededor; null si queda vacío. */
@@ -732,6 +780,14 @@ language sql stable security invoker set search_path = '' as $$
   select btrim(pr.clasificacion), count(*)::integer from public.procesos pr group by 1;
 $$;
 
+-- Combinaciones existentes de jurisdicción, clasificación y subclasificación: alimentan los filtros en cascada.
+create or replace function public.combinaciones_procesos()
+returns table (jurisdiccion text, clasificacion text, subclasificacion text, total integer)
+language sql stable security invoker set search_path = '' as $$
+  select btrim(pr.jurisdiccion), btrim(pr.clasificacion), btrim(pr.subclasificacion), count(*)::integer
+  from public.procesos pr group by 1, 2, 3;
+$$;
+
 create or replace function public.autos_seguir_adelante_procesos() returns table (valor text, total integer)
 language sql stable security invoker set search_path = '' as $$
   select btrim(c.auto_seguir_adelante), count(*)::integer
@@ -960,7 +1016,7 @@ begin
     where n.nspname = 'privado'
        or (n.nspname = 'public' and p.proname in (
          'es_aprobado', 'es_superadmin', 'puede_modificar', 'buscar_procesos', 'obtener_proceso', 'guardar_proceso',
-         'eliminar_procesos', 'importar_procesos', 'resumen_procesos', 'clasificaciones_procesos', 'subclasificaciones_procesos', 'autos_seguir_adelante_procesos',
+         'eliminar_procesos', 'importar_procesos', 'resumen_procesos', 'clasificaciones_procesos', 'subclasificaciones_procesos', 'combinaciones_procesos', 'autos_seguir_adelante_procesos',
          'cambiar_estado_usuario', 'actualizar_perfil_usuario', 'restablecer_contrasena', 'eliminar_usuario', 'procesos_por_anio',
          'reasignar_procesos', 'reasignar_procesos_de_usuario', 'procesos_por_propietario'))
   loop
@@ -973,7 +1029,7 @@ grant execute on function
   public.es_aprobado(), public.es_superadmin(), public.puede_modificar(),
   public.buscar_procesos(text, jsonb, integer, integer), public.obtener_proceso(text, text),
   public.guardar_proceso(text, jsonb, text), public.eliminar_procesos(text, text[]),
-  public.importar_procesos(jsonb, text[], text), public.resumen_procesos(text[], jsonb), public.clasificaciones_procesos(), public.subclasificaciones_procesos(), public.autos_seguir_adelante_procesos(),
+  public.importar_procesos(jsonb, text[], text), public.resumen_procesos(text[], jsonb), public.clasificaciones_procesos(), public.subclasificaciones_procesos(), public.combinaciones_procesos(), public.autos_seguir_adelante_procesos(),
   public.procesos_por_anio(text[], jsonb),
   public.cambiar_estado_usuario(uuid, text), public.actualizar_perfil_usuario(uuid, text, text),
   public.restablecer_contrasena(uuid, text), public.eliminar_usuario(uuid),

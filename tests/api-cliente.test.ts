@@ -387,6 +387,17 @@ describe('filtros por campo: radicado, nombre, identificación y clasificación'
     ]);
   });
 
+  it('combinaciones: jurisdicción, clasificación y subclasificación que existen juntas', async () => {
+    await ana.crear('civil', { radicado: 'K 1', jurisdiccion: 'Civil', clasificacion: 'Ejecutivo', subclasificacion: 'Singular' });
+    await ana.crear('civil', { radicado: 'K 2', jurisdiccion: 'Civil', clasificacion: 'Verbal', subclasificacion: 'Pertenencia' });
+    const filas = await ana.rpc<{ jurisdiccion: string | null; clasificacion: string | null; subclasificacion: string | null }[]>('combinaciones_procesos');
+    expect(filas).toEqual(expect.arrayContaining([
+      expect.objectContaining({ jurisdiccion: 'Civil', clasificacion: 'Ejecutivo', subclasificacion: 'Singular' }),
+      expect.objectContaining({ jurisdiccion: 'Civil', clasificacion: 'Verbal', subclasificacion: 'Pertenencia' }),
+    ]));
+    expect(filas.some((f) => f.clasificacion === 'Ejecutivo' && f.subclasificacion === 'Pertenencia')).toBe(false);
+  });
+
   it('auto de seguir adelante: filtra solo civiles, "Sin dato" y su catálogo', async () => {
     await ana.crear('civil', { radicado: 'D 1', detalle: { auto_seguir_adelante: 'SI' } });
     await ana.crear('civil', { radicado: 'D 2', detalle: { auto_seguir_adelante: 'NO' } });

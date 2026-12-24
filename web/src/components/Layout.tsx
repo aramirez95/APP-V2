@@ -108,6 +108,10 @@ export function Layout() {
           ))}
         </div>
         )}
+        <NavLink to="/bancos" className="lateral-item" title="Bancos">
+          <Icono nombre="banco" />
+          <span className="lateral-texto">Bancos</span>
+        </NavLink>
         {esAdmin && (
           <NavLink to="/usuarios" className="lateral-item" title="Usuarios">
             <Icono nombre="usuarios" />

@@ -91,7 +91,7 @@ function porDefecto(l: Llamada): Resultado {
   if (l.ruta === '/rest/v1/profiles') {
     return l.headers.accept?.includes('vnd.pgrst.object') ? { status: 200, body: perfilActual } : { status: 200, body: [perfilActual] };
   }
-  if (esRpc(l, 'resumen_procesos') || esRpc(l, 'clasificaciones_procesos') || esRpc(l, 'subclasificaciones_procesos') || esRpc(l, 'autos_seguir_adelante_procesos')) return { status: 200, body: [] };
+  if (esRpc(l, 'resumen_procesos') || esRpc(l, 'clasificaciones_procesos') || esRpc(l, 'subclasificaciones_procesos') || esRpc(l, 'combinaciones_procesos') || esRpc(l, 'autos_seguir_adelante_procesos')) return { status: 200, body: [] };
   if (esRpc(l, 'buscar_procesos')) return { status: 200, body: { total: 0, items: [] } };
   if (esRpc(l, 'procesos_por_anio')) return { status: 200, body: [] };
   if (esRpc(l, 'procesos_por_propietario')) return { status: 200, body: [] };

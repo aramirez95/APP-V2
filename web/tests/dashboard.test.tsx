@@ -134,6 +134,56 @@ describe('ayuda de las acciones', () => {
 });
 
 describe('filtros', () => {
+  it('en cascada: la clasificación y la subclasificación solo ofrecen lo de la jurisdicción y clasificación elegidas', async () => {
+    instalarApi(
+      (l) =>
+        esRpc(l, 'resumen_procesos')
+          ? { status: 200, body: [{ tipo: 'civil', estado: 'Despacho', jurisdiccion: 'Civil', propio: true, total: 3 }, { tipo: 'tutela', estado: 'Despacho', jurisdiccion: 'Constitucional', propio: true, total: 1 }] }
+          : undefined,
+      (l) =>
+        esRpc(l, 'clasificaciones_procesos')
+          ? { status: 200, body: [{ valor: 'Ejecutivo', total: 2 }, { valor: 'Verbal', total: 1 }, { valor: 'Tutela', total: 1 }] }
+          : undefined,
+      (l) =>
+        esRpc(l, 'subclasificaciones_procesos')
+          ? { status: 200, body: [{ valor: 'Singular', total: 1 }, { valor: 'Pertenencia', total: 1 }, { valor: 'Amparo', total: 1 }] }
+          : undefined,
+      (l) =>
+        esRpc(l, 'combinaciones_procesos')
+          ? {
+              status: 200,
+              body: [
+                { jurisdiccion: 'Civil', clasificacion: 'Ejecutivo', subclasificacion: 'Singular', total: 1 },
+                { jurisdiccion: 'Civil', clasificacion: 'Verbal', subclasificacion: 'Pertenencia', total: 1 },
+                { jurisdiccion: 'Constitucional', clasificacion: 'Tutela', subclasificacion: 'Amparo', total: 1 },
+              ],
+            }
+          : undefined,
+    );
+    await montar();
+    await screen.findByRole('option', { name: 'Tutela' });
+    const nombres = (etiqueta: string) =>
+      within(screen.getByLabelText(etiqueta)).getAllByRole('option').map((o) => o.textContent);
+    expect(nombres('Clasificación')).toEqual(expect.arrayContaining(['Ejecutivo', 'Verbal', 'Tutela']));
+
+    fireEvent.change(screen.getByLabelText('Jurisdicción'), { target: { value: 'Civil' } });
+    expect(nombres('Clasificación')).toEqual(['Todas', 'Ejecutivo', 'Verbal']);
+    expect(nombres('Subclasificación')).toEqual(['Todas', 'Pertenencia', 'Singular']);
+
+    fireEvent.change(screen.getByLabelText('Clasificación'), { target: { value: 'Verbal' } });
+    expect(nombres('Subclasificación')).toEqual(['Todas', 'Pertenencia']);
+    fireEvent.change(screen.getByLabelText('Subclasificación'), { target: { value: 'Pertenencia' } });
+
+    // Cambiar de jurisdicción descarta lo elegido que ya no le pertenece.
+    fireEvent.change(screen.getByLabelText('Jurisdicción'), { target: { value: 'Constitucional' } });
+    expect((screen.getByLabelText('Clasificación') as HTMLSelectElement).value).toBe('');
+    expect((screen.getByLabelText('Subclasificación') as HTMLSelectElement).value).toBe('');
+    expect(nombres('Clasificación')).toEqual(['Todas', 'Tutela']);
+
+    fireEvent.change(screen.getByLabelText('Jurisdicción'), { target: { value: '' } });
+    expect(nombres('Clasificación')).toEqual(expect.arrayContaining(['Ejecutivo', 'Verbal', 'Tutela']));
+  });
+
   it('envía los filtros como parámetros de búsqueda a cada tipo seleccionado', async () => {
     const { llamadas } = instalarApi(
       (l) =>

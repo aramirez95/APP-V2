@@ -374,3 +374,24 @@ describe('reasignación de procesos', () => {
     expect(await duenos()).toEqual(['A 1:ana', 'A 2:luis', 'A 3:ana']);
   });
 });
+
+describe('bancos', () => {
+  it('lo lee toda cuenta aprobada; solo superadmin y funcionario escriben; anon y pendientes nada', async () => {
+    const pendiente = await crearUsuario(db, 'pend-b@example.com', { estado: 'pendiente' });
+    const filas = await navegador(db, lector).sql('SELECT nombre FROM public.bancos');
+    expect(filas.length).toBeGreaterThan(20);
+    expect(filas.map((f) => f.nombre)).toContain('Bancolombia');
+    expect(await codigo(navegador(db, lector).sql("INSERT INTO public.bancos (nombre) VALUES ('Nuevo')"))).not.toBe('ok');
+    expect(await navegador(db, lector).sql("UPDATE public.bancos SET activo = false RETURNING id")).toEqual([]);
+    expect(await navegador(db, lector).sql('DELETE FROM public.bancos RETURNING id')).toEqual([]);
+    expect(await navegador(db, pendiente).sql('SELECT * FROM public.bancos')).toEqual([]);
+    expect(await codigo(comoUsuario(db, null).sql('SELECT * FROM public.bancos'))).toBe('42501');
+
+    const fun = navegador(db, ana);
+    await fun.sql("INSERT INTO public.bancos (nombre, correo_embargos) VALUES (' Banco Prueba ', 'e@prueba.co')");
+    expect(await fun.sql("SELECT nombre FROM public.bancos WHERE correo_embargos = 'e@prueba.co'")).toEqual([{ nombre: 'Banco Prueba' }]);
+    expect(await codigo(fun.sql("INSERT INTO public.bancos (nombre) VALUES ('banco prueba')"))).toBe('23505');
+    expect(await codigo(fun.sql("INSERT INTO public.bancos (nombre, correo_judicial) VALUES ('Otro', 'malo')"))).toBe('23514');
+    expect(await navegador(db, admin).sql("DELETE FROM public.bancos WHERE nombre = 'Banco Prueba' RETURNING id")).toHaveLength(1);
+  });
+});
