@@ -10,6 +10,8 @@ import { InformePanel } from './InformePanel';
 import { OficioPanel } from './OficioPanel';
 import { PertenenciaPanel } from './PertenenciaPanel';
 import { SentenciaPanel } from './SentenciaPanel';
+import { OficioBancosPanel } from './OficioBancosPanel';
+import { esEjecutivoSingular } from '../lib/documentos/texto-bancos';
 import { Radicado } from './Radicado';
 import { ConAyuda } from './ConAyuda';
 import { Reasignar } from './Reasignar';
@@ -55,6 +57,7 @@ export function TipoSeccion({ tipo, filtros, recarga, equipo, onReasignado }: Pr
   const [informeDe, setInformeDe] = useState<Proceso | null>(null);
   const [pertenenciaDe, setPertenenciaDe] = useState<Proceso | null>(null);
   const [sentenciaDe, setSentenciaDe] = useState<Proceso | null>(null);
+  const [bancosDe, setBancosDe] = useState<Proceso | null>(null);
   const [seleccion, setSeleccion] = useState<string[]>([]);
   const [verReasignar, setVerReasignar] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -122,6 +125,7 @@ export function TipoSeccion({ tipo, filtros, recarga, equipo, onReasignado }: Pr
     setOficioDe(null);
     setPertenenciaDe(null);
     setSentenciaDe(null);
+    setBancosDe(null);
     setInformeDe(p);
   }
 
@@ -191,6 +195,7 @@ export function TipoSeccion({ tipo, filtros, recarga, equipo, onReasignado }: Pr
           {pertenenciaDe && (
             <PertenenciaPanel key={pertenenciaDe.id} proceso={pertenenciaDe} onCerrar={() => setPertenenciaDe(null)} />
           )}
+          {bancosDe && <OficioBancosPanel key={bancosDe.id} proceso={bancosDe} onCerrar={() => setBancosDe(null)} />}
           {sentenciaDe && (
             <SentenciaPanel key={sentenciaDe.id} proceso={sentenciaDe} onCerrar={() => setSentenciaDe(null)} />
           )}
@@ -279,6 +284,7 @@ export function TipoSeccion({ tipo, filtros, recarga, equipo, onReasignado }: Pr
                                 setInformeDe(null);
                                 setOficioDe(null);
                                 setPertenenciaDe(null);
+                                setBancosDe(null);
                                 setSentenciaDe(p);
                               }}
                             >
@@ -296,10 +302,29 @@ export function TipoSeccion({ tipo, filtros, recarga, equipo, onReasignado }: Pr
                                 setInformeDe(null);
                                 setPertenenciaDe(null);
                                 setSentenciaDe(null);
+                                setBancosDe(null);
                                 setOficioDe(p);
                               }}
                             >
                               Oficio
+                            </button>
+                          </ConAyuda>
+                        )}
+                        {esEjecutivoSingular(p) && (
+                          <ConAyuda texto="Genera el oficio que comunica el embargo de dineros a los bancos que elijas, cada uno con su correo.">
+                            <button
+                              type="button"
+                              className="accion accion-oficio"
+                              aria-label={`Oficio Bancos ${p.radicado}`}
+                              onClick={() => {
+                                setInformeDe(null);
+                                setOficioDe(null);
+                                setPertenenciaDe(null);
+                                setSentenciaDe(null);
+                                setBancosDe(p);
+                              }}
+                            >
+                              Oficio Bancos
                             </button>
                           </ConAyuda>
                         )}
@@ -313,6 +338,7 @@ export function TipoSeccion({ tipo, filtros, recarga, equipo, onReasignado }: Pr
                                 setInformeDe(null);
                                 setOficioDe(null);
                                 setSentenciaDe(null);
+                                setBancosDe(null);
                                 setPertenenciaDe(p);
                               }}
                             >

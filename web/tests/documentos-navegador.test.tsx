@@ -273,6 +273,75 @@ describe('registro de sentencia (pertenencia)', () => {
   });
 });
 
+describe('oficio a bancos (ejecutivo singular)', () => {
+  const ejecutivo = procesoEjemplo('2587540890012026 00181', {
+    id: 1,
+    clasificacion: 'Ejecutivo',
+    subclasificacion: 'Singular',
+    partes: [
+      { rol: 'demandante', orden: 1, nombre: 'Banco Ejemplo S.A.', identificacion: '860.000.000-1', tipo_identificacion: 'NIT' },
+      { rol: 'demandado', orden: 1, nombre: 'Pedro Pérez', identificacion: '10.000.000', tipo_identificacion: 'Cédula' },
+    ],
+  });
+  const otro = procesoEjemplo('2587 0002', { id: 2, subclasificacion: 'Hipotecario' });
+  const bancos = (l: Llamada) =>
+    l.ruta === '/rest/v1/bancos' && l.metodo === 'GET'
+      ? {
+          status: 200,
+          body: [
+            { id: 1, nombre: 'Banco Uno', tipo: 'Banco', correo_judicial: 'judicial@uno.test', correo_embargos: 'embargos@uno.test', activo: true, observaciones: null },
+            { id: 2, nombre: 'Banco Dos', tipo: 'Banco', correo_judicial: null, correo_embargos: null, activo: true, observaciones: null },
+            { id: 3, nombre: 'Banco Inactivo', tipo: 'Banco', correo_judicial: 'x@y.test', correo_embargos: null, activo: false, observaciones: null },
+          ],
+        }
+      : undefined;
+  const escribir = (nombre: string, valor: string) => fireEvent.change(screen.getByLabelText(nombre), { target: { value: valor } });
+
+  it('el botón solo aparece en los ejecutivos singulares', async () => {
+    instalarApi(plantillas, lista('civil', [ejecutivo, otro]));
+    await montar();
+    expect(await screen.findByRole('button', { name: 'Oficio Bancos 2587540890012026 00181' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Oficio Bancos 2587 0002' })).not.toBeInTheDocument();
+  });
+
+  it('elige bancos con su correo (editable) y descarga el oficio', async () => {
+    instalarApi(plantillas, bancos, lista('civil', [ejecutivo]), (l) =>
+      esRpc(l, 'obtener_proceso') ? { status: 200, body: ejecutivo } : undefined,
+    );
+    await montar();
+    fireEvent.click(await screen.findByRole('button', { name: 'Oficio Bancos 2587540890012026 00181' }));
+    expect(await screen.findByText('Banco Uno')).toBeInTheDocument();
+    expect(screen.queryByText('Banco Inactivo')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Generar y descargar (Word)' }));
+    expect(screen.getByText('Escribe el número del oficio.')).toBeInTheDocument();
+    expect(screen.getByText('Elige al menos un banco.')).toBeInTheDocument();
+
+    escribir('Número del oficio', '379');
+    escribir('Fecha del auto que decreta la medida', '2026-09-03');
+    escribir('Límite de la medida (pesos)', '14500000');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Notificar a Banco Uno' }));
+    expect((screen.getByLabelText('Correo de Banco Uno') as HTMLInputElement).value).toBe('embargos@uno.test');
+    escribir('Correo de Banco Uno', 'otro@uno.test');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Notificar a Banco Dos' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Generar y descargar (Word)' }));
+    expect(screen.getByText('Escribe un correo válido.')).toBeInTheDocument();
+    expect(descargas()).toHaveLength(0);
+    escribir('Correo de Banco Dos', 'dos@banco.test');
+    fireEvent.click(screen.getByRole('button', { name: 'Generar y descargar (Word)' }));
+
+    await waitFor(() => expect(descargas()).toHaveLength(1), { timeout: 8000 });
+    const [bytes, nombre] = descargas()[0]!;
+    expect(nombre).toBe('oficio-00379-embargo-bancos-2587540890012026_00181.docx');
+    const t = await textoDocx(bytes);
+    expect(t).toContain('BANCO UNO:');
+    expect(t).toContain('otro@uno.test');
+    expect(t).toContain('dos@banco.test');
+    expect(t).not.toContain('embargos@uno.test');
+    expect(t).toContain('$14.500.000');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+});
+
 describe('plantillas', () => {
   it('avisa si la plantilla no está (p. ej. el servidor devuelve index.html) o no hay red', async () => {
     vi.resetModules();

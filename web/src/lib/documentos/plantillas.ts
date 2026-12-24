@@ -5,7 +5,8 @@ import { ACTA_SENTENCIA, OFICIOS_SENTENCIA } from './texto-sentencia';
 
 export type NombrePlantilla = 'informe-secretarial.docx' | 'oficio-civil.docx' | (typeof OFICIOS_PERTENENCIA)[number]['plantilla']
   | (typeof OFICIOS_SENTENCIA)[number]['plantilla']
-  | typeof ACTA_SENTENCIA.plantilla;
+  | typeof ACTA_SENTENCIA.plantilla
+  | 'oficio-bancos.docx';
 
 const cache = new Map<NombrePlantilla, Promise<ArrayBuffer>>();
 

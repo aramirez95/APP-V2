@@ -6,14 +6,19 @@ import { OFICIOS_PERTENENCIA, fechasAuto, radicadoOficio, textosPartes, type Dat
 /** Texto sin caracteres de control que Word rechazaría dentro del XML. */
 const limpio = (s: string) => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
 
+/** Sustituye cada {{marcador}} del XML por su valor (con saltos de línea); los que no tienen valor se dejan. */
+export function rellenar(xml: string, valores: Record<string, string>): string {
+  return xml.replace(/\{\{(\w+)\}\}/g, (marca, clave: string) =>
+    clave in valores ? textoWord(limpio(valores[clave]!)) : marca,
+  );
+}
+
 /** Un oficio: la plantilla con los datos del proceso, el número que le toca y la fecha de hoy. */
 export async function generarUno(plantilla: ArrayBuffer | Uint8Array, valores: Record<string, string>): Promise<Uint8Array> {
   const zip = await JSZip.loadAsync(plantilla);
   const archivo = zip.file('word/document.xml');
   if (!archivo) throw new Error('La plantilla del oficio no es un .docx válido');
-  const xml = (await archivo.async('string')).replace(/\{\{(\w+)\}\}/g, (marca, clave: string) =>
-    clave in valores ? textoWord(limpio(valores[clave]!)) : marca,
-  );
+  const xml = rellenar(await archivo.async('string'), valores);
   zip.file('word/document.xml', xml);
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
 }

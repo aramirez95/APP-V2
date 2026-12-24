@@ -9,6 +9,7 @@ import {
   type DatosPertenencia,
 } from '../lib/documentos/texto-pertenencia';
 import { ACTA_SENTENCIA, OFICIOS_SENTENCIA, fechaCorrida, type DatosSentencia } from '../lib/documentos/texto-sentencia';
+import { esEjecutivoSingular, type DatosOficioBancos } from '../lib/documentos/texto-bancos';
 import { MIME_EXCEL, MIME_WORD, guardarArchivo, nombreSeguro } from '../lib/documentos/archivo';
 import { cargarPlantilla } from '../lib/documentos/plantillas';
 import { ApiError, rpc } from './client';
@@ -178,6 +179,41 @@ export async function oficiosSentencia(radicado: string, datos: DatosSentencia):
   ]);
   const bytes = await generarRegistroSentencia(proceso, plantillas, d);
   guardarArchivo(bytes, `oficios-sentencia-${nombreSeguro(proceso.radicado)}.zip`, 'application/zip');
+}
+
+/** Datos del oficio de embargo a bancos; mismas reglas que valida la pantalla. */
+export function validarOficioBancos(d: DatosOficioBancos): DatosOficioBancos {
+  if (!Number.isInteger(d.numero) || d.numero < 1 || d.numero > 99_999) {
+    throw new ApiError(400, '"numero" debe ser un número entero entre 1 y 99999');
+  }
+  if (!partesFecha(d.fechaAuto ?? '')) throw new ApiError(400, '"fechaAuto" debe ser una fecha válida');
+  if (!Number.isFinite(d.limite) || d.limite <= 0 || d.limite > 1e13) throw new ApiError(400, '"limite" debe ser un valor mayor que cero');
+  const archivo = (d.archivoMemorial ?? '').trim();
+  if (archivo === '') throw new ApiError(400, '"archivoMemorial" es obligatorio');
+  if (archivo.length > 20) throw new ApiError(400, '"archivoMemorial" no puede superar 20 caracteres');
+  if (!Array.isArray(d.entidades) || d.entidades.length === 0) throw new ApiError(400, 'Elige al menos una entidad');
+  if (d.entidades.length > 80) throw new ApiError(400, 'No se pueden incluir más de 80 entidades');
+  const entidades = d.entidades.map((e) => {
+    const nombre = (e.nombre ?? '').trim();
+    const correo = (e.correo ?? '').trim();
+    if (nombre === '' || nombre.length > 150) throw new ApiError(400, 'Cada entidad necesita un nombre (hasta 150 caracteres)');
+    if (!/^\S+@\S+\.\S+$/.test(correo) || correo.length > 200) throw new ApiError(400, `El correo de ${nombre} no es válido`);
+    return { nombre, correo };
+  });
+  return { numero: d.numero, fechaAuto: d.fechaAuto, limite: Math.round(d.limite), archivoMemorial: archivo, entidades };
+}
+
+/** Genera el oficio de embargo a los bancos elegidos para un proceso ejecutivo singular y lo descarga (.docx). */
+export async function oficioBancos(radicado: string, datos: DatosOficioBancos): Promise<void> {
+  const d = validarOficioBancos(datos);
+  const proceso = await obtener('civil', radicado);
+  if (!esEjecutivoSingular(proceso)) throw new ApiError(400, 'El proceso no es un ejecutivo singular');
+  const [{ generarOficioBancos }, plantilla] = await Promise.all([
+    import('../lib/documentos/oficio-bancos'),
+    cargarPlantilla('oficio-bancos.docx'),
+  ]);
+  const bytes = await generarOficioBancos(proceso, plantilla, d);
+  guardarArchivo(bytes, `oficio-${String(d.numero).padStart(5, '0')}-embargo-bancos-${nombreSeguro(proceso.radicado)}.docx`, MIME_WORD);
 }
 
 /** Genera los seis oficios de un proceso de pertenencia y descarga un .zip con ellos. */

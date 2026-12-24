@@ -72,6 +72,9 @@ export const descargarOficiosPertenencia = navegador.oficiosPertenencia;
 /** Genera y descarga (.zip) los oficios del registro de la sentencia de un proceso de pertenencia. Siempre en el navegador. */
 export const descargarOficiosSentencia = navegador.oficiosSentencia;
 
+/** Genera y descarga (.docx) el oficio de embargo a bancos de un proceso ejecutivo singular. Siempre en el navegador. */
+export const descargarOficioBancos = navegador.oficioBancos;
+
 /** Genera y descarga el oficio (.docx) de un proceso civil con el asunto y el contenido indicados. */
 export const descargarOficio = (token: string, radicado: string, datos: DatosOficio) =>
   !viaApi()

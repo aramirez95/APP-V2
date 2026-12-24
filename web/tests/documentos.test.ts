@@ -3,11 +3,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
-import { validarCuerpoInforme, validarOficio, validarPertenencia, validarSentencia } from '../src/api/documentos';
+import { validarCuerpoInforme, validarOficio, validarOficioBancos, validarPertenencia, validarSentencia } from '../src/api/documentos';
 import { generarExcel, leerExcel } from '../src/lib/documentos/excel';
 import { fechaLarga, generarInformeSecretarial } from '../src/lib/documentos/informe';
 import { generarOficioCivil } from '../src/lib/documentos/oficio';
 import { generarOficiosPertenencia } from '../src/lib/documentos/pertenencia';
+import { generarOficioBancos } from '../src/lib/documentos/oficio-bancos';
+import { esEjecutivoSingular, pesos, radicadoEjecutivo } from '../src/lib/documentos/texto-bancos';
 import { generarRegistroSentencia } from '../src/lib/documentos/sentencia';
 import { ACTA_SENTENCIA, OFICIOS_SENTENCIA, fechaCorrida, horaCorrida, radicadoSentencia, type DatosSentencia } from '../src/lib/documentos/texto-sentencia';
 import {
@@ -475,5 +477,67 @@ describe('registro de sentencia', () => {
     expect(() => validarSentencia({ ...datos, sentenciaTexto: ' ' })).toThrow('"sentenciaTexto" es obligatorio');
     expect(() => validarSentencia({ ...datos, juez: '' })).toThrow('"juez"');
     expect(validarSentencia({ ...datos, incluirActa: false, juez: '' }).juez).toBe('');
+  });
+});
+
+describe('oficio de embargo a bancos', () => {
+  const ejecutivo = proceso({
+    tipo: 'civil',
+    radicado: '2587540890012026 00181',
+    clasificacion: 'Ejecutivo',
+    subclasificacion: 'Singular',
+    partes: [
+      parte('demandante', 1, 'Banco Ejemplo S.A.', { tipo_identificacion: 'NIT', identificacion: '860.000.000-1' }),
+      parte('demandado', 1, 'Pedro Pérez', { tipo_identificacion: 'Cédula', identificacion: '10.000.000' }),
+    ],
+  });
+  const datos = {
+    numero: 379,
+    fechaAuto: '2026-09-03',
+    limite: 14_500_000,
+    archivoMemorial: '004',
+    entidades: [
+      { nombre: 'Banco Uno', correo: 'uno@banco.test' },
+      { nombre: 'Banco Dos & Cía', correo: 'dos@banco.test' },
+    ],
+  };
+
+  it('solo aplica a los ejecutivos singulares', () => {
+    expect(esEjecutivoSingular({ tipo: 'civil', clasificacion: 'Ejecutivo', subclasificacion: 'Singular' })).toBe(true);
+    expect(esEjecutivoSingular({ tipo: 'civil', clasificacion: null, subclasificacion: 'Ejecutivo singular' })).toBe(true);
+    expect(esEjecutivoSingular({ tipo: 'civil', clasificacion: 'Ejecutivo', subclasificacion: 'Hipotecario' })).toBe(false);
+    expect(esEjecutivoSingular({ tipo: 'penal', clasificacion: 'Ejecutivo', subclasificacion: 'Singular' })).toBe(false);
+    expect(pesos(14_500_000)).toBe('$14.500.000');
+    expect(radicadoEjecutivo('2587540890012026 00181')).toBe('2587540890012026 00181 00');
+  });
+
+  it('genera el oficio con un renglón por banco y los datos del proceso', async () => {
+    const bytes = await generarOficioBancos(ejecutivo, plantilla('oficio-bancos.docx'), datos, new Date(2026, 8, 9));
+    const zip = await JSZip.loadAsync(bytes);
+    const xml = await zip.file('word/document.xml')!.async('string');
+    expect(xml).not.toMatch(/\{\{/);
+    const t = await textoDocx(bytes);
+    expect(t).toContain('OFICIO No. 00379');
+    expect(t).toContain('9 de septiembre de 2026');
+    expect(t).toContain('BANCO UNO:');
+    expect(t).toContain('uno@banco.test');
+    expect(t).toContain('BANCO DOS & CÍA:');
+    expect(t).toContain('2587540890012026 00181 00');
+    expect(t).toContain('Banco Ejemplo S.A. NIT 860.000.000-1');
+    expect(t).toContain('Pedro Pérez C.C. 10.000.000');
+    expect(t).toContain('auto del 03/09/2026');
+    expect(t).toContain('$14.500.000');
+    expect(t).toContain('archivo digital 004');
+    expect(t).toContain('la parte ejecutada Pedro Pérez');
+    for (const resto of ['Obando', 'Colpatria', 'Davivienda', '21.110.925']) expect(t).not.toContain(resto);
+  });
+
+  it('valida los datos', () => {
+    expect(validarOficioBancos(datos).limite).toBe(14_500_000);
+    expect(() => validarOficioBancos({ ...datos, numero: 0 })).toThrow('"numero"');
+    expect(() => validarOficioBancos({ ...datos, fechaAuto: '2026-02-31' })).toThrow('"fechaAuto"');
+    expect(() => validarOficioBancos({ ...datos, limite: 0 })).toThrow('"limite"');
+    expect(() => validarOficioBancos({ ...datos, entidades: [] })).toThrow('al menos una entidad');
+    expect(() => validarOficioBancos({ ...datos, entidades: [{ nombre: 'X', correo: 'malo' }] })).toThrow('correo de X');
   });
 });
