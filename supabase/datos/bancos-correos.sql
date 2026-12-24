@@ -52,3 +52,24 @@ update public.bancos b
   ) as v(n, j, e, o)
  where lower(btrim(b.nombre)) = lower(v.n)
    and b.correo_judicial is null and b.correo_embargos is null;
+
+-- Segunda búsqueda para las entidades que habían quedado vacías. Fuentes: sitio oficial donde se indica; si no, autos y
+-- certificados citados en expedientes de la Rama Judicial. Confirmar antes de enviar. Siguen sin datos: Santander de
+-- Negocios, Citibank, J.P. Morgan, BTG Pactual, Giros y Finanzas, RCI Colombia, Credifamilia, Finanzauto y Confiar.
+update public.bancos b
+   set correo_judicial = v.j,
+       correo_embargos = v.e,
+       observaciones = coalesce(b.observaciones, v.o)
+  from (values
+  ('Scotiabank Colpatria', 'notificbancolpatria@scotiabankcolpatria.com', null, 'Buzón de notificaciones judiciales visto en correspondencia con juzgados (2021 y 2023). comunicacionembargos@scotiabankcolpatria.com solo envía respuestas y no recibe solicitudes.'),
+  ('Banco Pichincha', 'notificacionesjudiciales@pichincha.com.co', 'embargosbpichincha@pichincha.com.co', 'Correos citados en documentos judiciales (2021 y 2023): confirmar. No se halló un correo propio de Pibank.'),
+  ('Banco Credifinanciera', 'impuestos@credifinanciera.com.co', null, 'Correo de notificación del certificado de Cámara de Comercio (2021). Credifinanciera absorbió a la compañía de financiamiento del mismo nombre.'),
+  ('Lulo Bank', 'notificaciones@lulobank.com', 'notificaciones@lulobank.com', 'Dirección a la que varios juzgados han enviado embargos (no es una página oficial); también aparece contacto@lulobank.com.'),
+  ('RappiPay', 'notifica.rappipaycf@rappi.com', null, 'Sitio oficial de RappiPay (pie de página y política de datos). No se confirmó un correo aparte para embargos.'),
+  ('Crezcamos', 'notificacionesjudiciales@crezcamos.com', null, 'Dirección citada en un auto judicial (2023), no en el sitio oficial: confirmar.'),
+  ('Cotrafa Cooperativa Financiera', 'servicioalcliente@cotrafa.com.co', null, 'Aparece en la página oficial "Contacto para Asuntos Judiciales y de Autoridades Administrativas"; no dice que sea un buzón exclusivo. Líneas: 604 454 95 95 (Antioquia) y 601 454 95 95 (Cundinamarca).'),
+  ('JFK Cooperativa Financiera', 'gerencia@jfk.com.co', null, 'Sitio oficial de JFK, indicado para notificaciones judiciales. No se confirmó un correo aparte para embargos.'),
+  ('Cooperativa Financiera de Antioquia', 'info@cfa.com.co', null, 'Correo de notificación de un certificado de Cámara de Comercio de 2018: puede estar desactualizado.')
+  ) as v(n, j, e, o)
+ where lower(btrim(b.nombre)) = lower(v.n)
+   and b.correo_judicial is null and b.correo_embargos is null;

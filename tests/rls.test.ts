@@ -412,7 +412,7 @@ describe('correos de bancos (supabase/datos/bancos-correos.sql)', () => {
       { nombre: 'Bancolombia', correo_judicial: 'notificacijudicial@bancolombia.com.co', correo_embargos: 'requerinf@bancolombia.com.co' },
     ]);
     const { rows: n } = await db.query('SELECT count(*)::int AS n FROM public.bancos WHERE correo_judicial IS NOT NULL OR correo_embargos IS NOT NULL');
-    expect(n[0]!.n).toBe(24);
+    expect(n[0]!.n).toBe(33);
     expect((await db.query("SELECT tipo FROM public.bancos WHERE nombre = 'Lulo Bank'")).rows).toEqual([{ tipo: 'Entidad digital' }]);
     const { rows: t } = await db.query("SELECT tipo, count(*)::int AS n FROM public.bancos GROUP BY tipo ORDER BY tipo");
     expect(t).toEqual([
