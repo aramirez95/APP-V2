@@ -1,11 +1,11 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { actualizarBanco, crearBanco, eliminarBanco, listarBancos, type Banco, type DatosBanco } from '../api/bancos';
+import { TIPOS_ENTIDAD, actualizarBanco, crearBanco, eliminarBanco, listarBancos, type Banco, type DatosBanco } from '../api/bancos';
 import { useAuth } from '../auth/AuthContext';
 import { useApi } from '../hooks/useApi';
 import { mensajeDeCarga } from '../lib/errores';
 import { puedeModificar } from '../lib/permisos';
 
-const VACIO: DatosBanco = { nombre: '', correo_judicial: '', correo_embargos: '', activo: true, observaciones: '' };
+const VACIO: DatosBanco = { nombre: '', tipo: 'Banco', correo_judicial: '', correo_embargos: '', activo: true, observaciones: '' };
 const sinTildes = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 /** Directorio de bancos con los correos de notificaciones judiciales y de embargos. Todos consultan; quien modifica, edita. */
@@ -15,6 +15,7 @@ export function BancosPage() {
   const bancos = useApi((signal) => listarBancos(signal), []);
   const [busqueda, setBusqueda] = useState('');
   const [soloActivos, setSoloActivos] = useState(true);
+  const [tipoFiltro, setTipoFiltro] = useState('');
   const [editando, setEditando] = useState<{ id: number | null; datos: DatosBanco } | null>(null);
   const [eliminando, setEliminando] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -25,9 +26,10 @@ export function BancosPage() {
     return (bancos.data ?? []).filter(
       (b) =>
         (!soloActivos || b.activo) &&
+        (tipoFiltro === '' || b.tipo === tipoFiltro) &&
         (q === '' || sinTildes(`${b.nombre} ${b.correo_judicial ?? ''} ${b.correo_embargos ?? ''}`).includes(q)),
     );
-  }, [bancos.data, busqueda, soloActivos]);
+  }, [bancos.data, busqueda, soloActivos, tipoFiltro]);
 
   async function guardar(e: FormEvent) {
     e.preventDefault();
@@ -67,12 +69,21 @@ export function BancosPage() {
 
   return (
     <section>
-      <h2>Bancos</h2>
-      <p className="muted">Correos para notificaciones judiciales y embargos de los bancos.</p>
+      <h2>Bancos y entidades financieras</h2>
+      <p className="muted">Correos para notificaciones judiciales y embargos de bancos, entidades digitales, compañías de financiamiento y cooperativas financieras.</p>
       <div className="filtros" role="search">
         <div className="campo">
           <label htmlFor="b-buscar">Buscar banco o correo</label>
           <input id="b-buscar" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Nombre o correo" />
+        </div>
+        <div className="campo">
+          <label htmlFor="b-tipo-filtro">Tipo de entidad</label>
+          <select id="b-tipo-filtro" value={tipoFiltro} onChange={(e) => setTipoFiltro(e.target.value)}>
+            <option value="">Todas</option>
+            {TIPOS_ENTIDAD.map((t) => (
+              <option key={t} value={t}>{t}</option>
+            ))}
+          </select>
         </div>
         <div className="campo campo-check">
           <label>
@@ -102,6 +113,14 @@ export function BancosPage() {
             <div className="campo">
               <label htmlFor="b-nombre">Nombre del banco</label>
               <input id="b-nombre" value={editando.datos.nombre} maxLength={150} onChange={cambiar('nombre')} />
+            </div>
+            <div className="campo">
+              <label htmlFor="b-tipo">Tipo de entidad</label>
+              <select id="b-tipo" value={editando.datos.tipo} onChange={cambiar('tipo')}>
+                {TIPOS_ENTIDAD.map((t) => (
+                  <option key={t} value={t}>{t}</option>
+                ))}
+              </select>
             </div>
             <div className="campo">
               <label htmlFor="b-judicial">Correo de notificaciones judiciales</label>
@@ -137,7 +156,8 @@ export function BancosPage() {
         <table>
           <thead>
             <tr>
-              <th>Banco</th>
+              <th>Entidad</th>
+              <th>Tipo</th>
               <th>Notificaciones judiciales</th>
               <th>Embargos</th>
               <th>Estado</th>
@@ -151,6 +171,7 @@ export function BancosPage() {
                   {b.nombre}
                   {b.observaciones && <div className="muted">{b.observaciones}</div>}
                 </td>
+                <td>{b.tipo}</td>
                 <td>{correo(b.correo_judicial)}</td>
                 <td>{correo(b.correo_embargos)}</td>
                 <td>{b.activo ? 'Activo' : 'Inactivo'}</td>
@@ -182,14 +203,14 @@ export function BancosPage() {
             ))}
             {!bancos.cargando && visibles.length === 0 && (
               <tr>
-                <td colSpan={modifica ? 5 : 4} className="muted">No hay bancos que coincidan.</td>
+                <td colSpan={modifica ? 6 : 5} className="muted">No hay bancos que coincidan.</td>
               </tr>
             )}
           </tbody>
         </table>
       </div>
       <p className="muted">
-        {visibles.length} de {bancos.data?.length ?? 0} bancos. Confirma siempre el correo con la entidad antes de enviar una orden.
+        {visibles.length} de {bancos.data?.length ?? 0} entidades. Confirma siempre el correo con la entidad antes de enviar una orden.
       </p>
     </section>
   );

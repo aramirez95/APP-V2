@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Db } from '../src/db/connection.js';
 import { comoUsuario, crearUsuario, dbDePrueba, navegador } from './helpers.js';
@@ -393,5 +394,33 @@ describe('bancos', () => {
     expect(await codigo(fun.sql("INSERT INTO public.bancos (nombre) VALUES ('banco prueba')"))).toBe('23505');
     expect(await codigo(fun.sql("INSERT INTO public.bancos (nombre, correo_judicial) VALUES ('Otro', 'malo')"))).toBe('23514');
     expect(await navegador(db, admin).sql("DELETE FROM public.bancos WHERE nombre = 'Banco Prueba' RETURNING id")).toHaveLength(1);
+  });
+});
+
+describe('correos de bancos (supabase/datos/bancos-correos.sql)', () => {
+  it('completa solo los bancos sin correos y se puede repetir sin pisar cambios', async () => {
+    const sql = readFileSync(new URL('../supabase/datos/bancos-correos.sql', import.meta.url), 'utf8');
+    await db.query("UPDATE public.bancos SET correo_judicial = 'propio@despacho.co' WHERE nombre = 'Banco Popular'");
+    await db.exec(sql);
+    await db.exec(sql);
+    const { rows } = await db.query(
+      "SELECT nombre, correo_judicial, correo_embargos FROM public.bancos WHERE nombre IN ('Bancolombia', 'Banco Popular', 'Banco Agrario de Colombia') ORDER BY nombre",
+    );
+    expect(rows).toEqual([
+      { nombre: 'Banco Agrario de Colombia', correo_judicial: 'notificacionesjudiciales@bancoagrario.gov.co', correo_embargos: 'centraldeembargos@bancoagrario.gov.co' },
+      { nombre: 'Banco Popular', correo_judicial: 'propio@despacho.co', correo_embargos: null },
+      { nombre: 'Bancolombia', correo_judicial: 'notificacijudicial@bancolombia.com.co', correo_embargos: 'requerinf@bancolombia.com.co' },
+    ]);
+    const { rows: n } = await db.query('SELECT count(*)::int AS n FROM public.bancos WHERE correo_judicial IS NOT NULL OR correo_embargos IS NOT NULL');
+    expect(n[0]!.n).toBe(24);
+    expect((await db.query("SELECT tipo FROM public.bancos WHERE nombre = 'Lulo Bank'")).rows).toEqual([{ tipo: 'Entidad digital' }]);
+    const { rows: t } = await db.query("SELECT tipo, count(*)::int AS n FROM public.bancos GROUP BY tipo ORDER BY tipo");
+    expect(t).toEqual([
+      { tipo: 'Banco', n: 27 },
+      { tipo: 'Compañía de financiamiento', n: 7 },
+      { tipo: 'Cooperativa financiera', n: 5 },
+      { tipo: 'Entidad digital', n: 3 },
+    ]);
+    expect(await codigo(db.query("INSERT INTO public.bancos (nombre, tipo) VALUES ('X', 'Otro')"))).toBe('23514');
   });
 });

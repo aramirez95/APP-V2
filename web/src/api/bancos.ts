@@ -1,9 +1,13 @@
 import { supabase } from '../lib/supabase';
 import { errorDeSupabase } from './client';
 
+export const TIPOS_ENTIDAD = ['Banco', 'Entidad digital', 'Compañía de financiamiento', 'Cooperativa financiera'] as const;
+export type TipoEntidad = (typeof TIPOS_ENTIDAD)[number];
+
 export interface Banco {
   id: number;
   nombre: string;
+  tipo: TipoEntidad;
   correo_judicial: string | null;
   correo_embargos: string | null;
   activo: boolean;
@@ -11,7 +15,7 @@ export interface Banco {
 }
 export type DatosBanco = Omit<Banco, 'id'>;
 
-const COLUMNAS = 'id, nombre, correo_judicial, correo_embargos, activo, observaciones';
+const COLUMNAS = 'id, nombre, tipo, correo_judicial, correo_embargos, activo, observaciones';
 const CORREO = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 /** Valida y normaliza lo que escribe la persona (la base repite las mismas reglas). */
@@ -25,10 +29,12 @@ export function validarBanco(d: DatosBanco): DatosBanco {
     if (t.length > 200 || !CORREO.test(t)) throw new Error(`El correo de ${campo} no es válido`);
     return t;
   };
+  if (!(TIPOS_ENTIDAD as readonly string[]).includes(d.tipo)) throw new Error('El tipo de entidad no es válido');
   const obs = (d.observaciones ?? '').trim();
   if (obs.length > 1000) throw new Error('Las observaciones no pueden superar 1000 caracteres');
   return {
     nombre,
+    tipo: d.tipo,
     correo_judicial: correo(d.correo_judicial, 'notificaciones judiciales'),
     correo_embargos: correo(d.correo_embargos, 'embargos'),
     activo: d.activo,

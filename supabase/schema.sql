@@ -277,6 +277,10 @@ create table if not exists public.bancos (
   observaciones      text check (observaciones is null or length(observaciones) <= 1000),
   updated_at         timestamptz not null default now()
 );
+alter table public.bancos add column if not exists tipo text not null default 'Banco';
+alter table public.bancos drop constraint if exists bancos_tipo_ck;
+alter table public.bancos add constraint bancos_tipo_ck
+  check (tipo in ('Banco', 'Entidad digital', 'Compañía de financiamiento', 'Cooperativa financiera'));
 create unique index if not exists bancos_nombre_uq on public.bancos (lower(btrim(nombre)));
 
 alter table public.bancos enable row level security;
@@ -312,6 +316,21 @@ select n from unnest(array[
   'Banco J.P. Morgan Colombia', 'Banco BTG Pactual Colombia', 'Bancoldex'
 ]) as n
 where not exists (select 1 from public.bancos b where lower(btrim(b.nombre)) = lower(n));
+
+-- Entidades digitales, compañías de financiamiento y cooperativas financieras (también vigiladas por la Superfinanciera).
+insert into public.bancos (nombre, tipo)
+select v.n, v.t
+from (values
+  ('Nu Colombia', 'Entidad digital'), ('RappiPay', 'Entidad digital'),
+  ('Tuya', 'Compañía de financiamiento'), ('Coltefinanciera', 'Compañía de financiamiento'),
+  ('Crezcamos', 'Compañía de financiamiento'), ('Giros y Finanzas', 'Compañía de financiamiento'),
+  ('RCI Colombia', 'Compañía de financiamiento'), ('Credifamilia', 'Compañía de financiamiento'),
+  ('Finanzauto', 'Compañía de financiamiento'),
+  ('Confiar Cooperativa Financiera', 'Cooperativa financiera'), ('Cotrafa Cooperativa Financiera', 'Cooperativa financiera'),
+  ('Coofinep Cooperativa Financiera', 'Cooperativa financiera'), ('JFK Cooperativa Financiera', 'Cooperativa financiera'),
+  ('Cooperativa Financiera de Antioquia', 'Cooperativa financiera')
+) as v(n, t)
+where not exists (select 1 from public.bancos b where lower(btrim(b.nombre)) = lower(v.n));
 
 -- ------------------------------------------------------------- funciones internas (privado)
 
