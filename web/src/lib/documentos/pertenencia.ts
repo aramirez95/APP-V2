@@ -1,5 +1,5 @@
 import JSZip from 'jszip';
-import { escapar, fechaLarga } from './informe';
+import { fechaLarga, textoWord } from './informe';
 import type { Proceso } from './modelo';
 import { OFICIOS_PERTENENCIA, fechasAuto, radicadoOficio, textosPartes, type DatosPertenencia } from './texto-pertenencia';
 
@@ -7,12 +7,12 @@ import { OFICIOS_PERTENENCIA, fechasAuto, radicadoOficio, textosPartes, type Dat
 const limpio = (s: string) => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
 
 /** Un oficio: la plantilla con los datos del proceso, el número que le toca y la fecha de hoy. */
-async function generarUno(plantilla: ArrayBuffer | Uint8Array, valores: Record<string, string>): Promise<Uint8Array> {
+export async function generarUno(plantilla: ArrayBuffer | Uint8Array, valores: Record<string, string>): Promise<Uint8Array> {
   const zip = await JSZip.loadAsync(plantilla);
   const archivo = zip.file('word/document.xml');
   if (!archivo) throw new Error('La plantilla del oficio no es un .docx válido');
   const xml = (await archivo.async('string')).replace(/\{\{(\w+)\}\}/g, (marca, clave: string) =>
-    clave in valores ? escapar(limpio(valores[clave]!)) : marca,
+    clave in valores ? textoWord(limpio(valores[clave]!)) : marca,
   );
   zip.file('word/document.xml', xml);
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });

@@ -9,6 +9,7 @@ import { Estado } from './Estado';
 import { InformePanel } from './InformePanel';
 import { OficioPanel } from './OficioPanel';
 import { PertenenciaPanel } from './PertenenciaPanel';
+import { SentenciaPanel } from './SentenciaPanel';
 import { Radicado } from './Radicado';
 import { ConAyuda } from './ConAyuda';
 import { Reasignar } from './Reasignar';
@@ -53,6 +54,7 @@ export function TipoSeccion({ tipo, filtros, recarga, equipo, onReasignado }: Pr
   const [oficioDe, setOficioDe] = useState<Proceso | null>(null);
   const [informeDe, setInformeDe] = useState<Proceso | null>(null);
   const [pertenenciaDe, setPertenenciaDe] = useState<Proceso | null>(null);
+  const [sentenciaDe, setSentenciaDe] = useState<Proceso | null>(null);
   const [seleccion, setSeleccion] = useState<string[]>([]);
   const [verReasignar, setVerReasignar] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -119,6 +121,7 @@ export function TipoSeccion({ tipo, filtros, recarga, equipo, onReasignado }: Pr
     setErrorEliminar(null);
     setOficioDe(null);
     setPertenenciaDe(null);
+    setSentenciaDe(null);
     setInformeDe(p);
   }
 
@@ -187,6 +190,9 @@ export function TipoSeccion({ tipo, filtros, recarga, equipo, onReasignado }: Pr
           )}
           {pertenenciaDe && (
             <PertenenciaPanel key={pertenenciaDe.id} proceso={pertenenciaDe} onCerrar={() => setPertenenciaDe(null)} />
+          )}
+          {sentenciaDe && (
+            <SentenciaPanel key={sentenciaDe.id} proceso={sentenciaDe} onCerrar={() => setSentenciaDe(null)} />
           )}
           {informeDe && (
             <InformePanel key={informeDe.id} token={token!} proceso={informeDe} onCerrar={() => setInformeDe(null)} />
@@ -263,7 +269,24 @@ export function TipoSeccion({ tipo, filtros, recarga, equipo, onReasignado }: Pr
                             Informe
                           </button>
                         </ConAyuda>
-                        {tipo === 'civil' && (
+                        {tipo === 'civil' && esPertenencia(p) && (
+                          <ConAyuda texto="Genera de una vez los cinco oficios del registro de la sentencia (ORIP, IGAC y Catastro) y, si lo pides, el acta de la audiencia, en un .zip.">
+                            <button
+                              type="button"
+                              className="accion accion-oficio"
+                              aria-label={`Registro sentencia ${p.radicado}`}
+                              onClick={() => {
+                                setInformeDe(null);
+                                setOficioDe(null);
+                                setPertenenciaDe(null);
+                                setSentenciaDe(p);
+                              }}
+                            >
+                              Registro sentencia
+                            </button>
+                          </ConAyuda>
+                        )}
+                        {tipo === 'civil' && !esPertenencia(p) && (
                           <ConAyuda texto="Redacta un oficio en Word con el número, el asunto y el contenido que indiques.">
                             <button
                               type="button"
@@ -272,6 +295,7 @@ export function TipoSeccion({ tipo, filtros, recarga, equipo, onReasignado }: Pr
                               onClick={() => {
                                 setInformeDe(null);
                                 setPertenenciaDe(null);
+                                setSentenciaDe(null);
                                 setOficioDe(p);
                               }}
                             >
@@ -284,14 +308,15 @@ export function TipoSeccion({ tipo, filtros, recarga, equipo, onReasignado }: Pr
                             <button
                               type="button"
                               className="accion accion-oficio"
-                              aria-label={`Oficios de pertenencia ${p.radicado}`}
+                              aria-label={`Registra Admisorio ${p.radicado}`}
                               onClick={() => {
                                 setInformeDe(null);
                                 setOficioDe(null);
+                                setSentenciaDe(null);
                                 setPertenenciaDe(p);
                               }}
                             >
-                              Pertenencia
+                              Registra Admisorio
                             </button>
                           </ConAyuda>
                         )}

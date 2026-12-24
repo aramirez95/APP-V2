@@ -1,8 +1,11 @@
 import { ApiError, NetworkError } from '../../api/client';
 
 import { OFICIOS_PERTENENCIA } from './texto-pertenencia';
+import { ACTA_SENTENCIA, OFICIOS_SENTENCIA } from './texto-sentencia';
 
-export type NombrePlantilla = 'informe-secretarial.docx' | 'oficio-civil.docx' | (typeof OFICIOS_PERTENENCIA)[number]['plantilla'];
+export type NombrePlantilla = 'informe-secretarial.docx' | 'oficio-civil.docx' | (typeof OFICIOS_PERTENENCIA)[number]['plantilla']
+  | (typeof OFICIOS_SENTENCIA)[number]['plantilla']
+  | typeof ACTA_SENTENCIA.plantilla;
 
 const cache = new Map<NombrePlantilla, Promise<ArrayBuffer>>();
 

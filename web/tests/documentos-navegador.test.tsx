@@ -175,8 +175,8 @@ describe('oficios de pertenencia en el navegador', () => {
   it('el botón solo aparece en los procesos civiles de pertenencia', async () => {
     instalarApi(plantillas, lista('civil', [pertenencia, ejecutivo]));
     await montar();
-    expect(await screen.findByRole('button', { name: 'Oficios de pertenencia 2587540890012025 00001' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Oficios de pertenencia 2587 0002' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Registra Admisorio 2587540890012025 00001' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Registra Admisorio 2587 0002' })).not.toBeInTheDocument();
   });
 
   it('pide los datos, valida lo obligatorio y descarga un .zip con los seis oficios', async () => {
@@ -184,7 +184,7 @@ describe('oficios de pertenencia en el navegador', () => {
       esRpc(l, 'obtener_proceso') ? { status: 200, body: pertenencia } : undefined,
     );
     await montar();
-    fireEvent.click(await screen.findByRole('button', { name: 'Oficios de pertenencia 2587540890012025 00001' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Registra Admisorio 2587540890012025 00001' }));
     fireEvent.click(screen.getByRole('button', { name: 'Generar y descargar (.zip)' }));
     expect(screen.getByText('Escribe el número del primer oficio.')).toBeInTheDocument();
     expect(screen.getByText('Indica la fecha del auto.')).toBeInTheDocument();
@@ -211,6 +211,64 @@ describe('oficios de pertenencia en el navegador', () => {
     expect(texto).toContain('OFICIO No. 00387');
     expect(texto).toContain('identificada con la C.C 35.507.065 expedida en Bogotá');
     expect(texto).toContain('Rad. 25875 40 89 001 2025 00001 00');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+});
+
+describe('registro de sentencia (pertenencia)', () => {
+  const pertenencia = procesoEjemplo('2587540890012017 00135', {
+    id: 1,
+    subclasificacion: 'Pertenencia',
+    partes: [
+      { rol: 'demandante', orden: 1, nombre: 'Luz Mery Vargas Barrera', identificacion: '35.507.065', tipo_identificacion: 'Cédula' },
+      { rol: 'demandado', orden: 1, nombre: 'Pedro Pérez' },
+    ],
+  });
+  const ejecutivo = procesoEjemplo('2587 0002', { id: 2, subclasificacion: 'Ejecutivo' });
+  const escribir = (nombre: string, valor: string) => fireEvent.change(screen.getByLabelText(nombre), { target: { value: valor } });
+
+  it('en pertenencia el botón Oficio pasa a ser Registro sentencia; en los demás sigue el Oficio', async () => {
+    instalarApi(plantillas, lista('civil', [pertenencia, ejecutivo]));
+    await montar();
+    expect(await screen.findByRole('button', { name: 'Registro sentencia 2587540890012017 00135' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Oficio 2587540890012017 00135' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Oficio 2587 0002' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Registro sentencia 2587 0002' })).not.toBeInTheDocument();
+  });
+
+  it('pide los datos, valida lo obligatorio y descarga un .zip con cinco oficios y el acta', async () => {
+    instalarApi(plantillas, lista('civil', [pertenencia]), (l) =>
+      esRpc(l, 'obtener_proceso') ? { status: 200, body: pertenencia } : undefined,
+    );
+    await montar();
+    fireEvent.click(await screen.findByRole('button', { name: 'Registro sentencia 2587540890012017 00135' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Generar y descargar (.zip)' }));
+    expect(screen.getByText('Escribe el número del primer oficio.')).toBeInTheDocument();
+    expect(screen.getByText('Indica la fecha de la sentencia.')).toBeInTheDocument();
+    expect(descargas()).toHaveLength(0);
+
+    escribir('Número del primer oficio', '205');
+    expect(screen.getByText('Se numerarán del 00205 al 00209.')).toBeInTheDocument();
+    escribir('Fecha de la sentencia', '2026-03-04');
+    escribir('Parte resolutiva de la sentencia (se transcribe en los oficios)', 'PRIMERO: Declarar la pertenencia.');
+    escribir('FMI del predio de mayor extensión', '156-1234');
+    escribir('Descripción del predio de mayor extensión (denominado …, ubicado en …)', 'denominado finca X');
+    escribir('Linderos del predio de mayor extensión', 'NORTE: con A');
+    escribir('Linderos del predio de menor extensión (el que se usucapió)', 'SUR: con B');
+    escribir('Oficio de inscripción de la demanda (número)', '0123');
+    escribir('Fecha del oficio de inscripción de la demanda', '2017-09-22');
+    escribir('Folios de la demanda', '1 al 40');
+    escribir('Folios del certificado de tradición', '41 al 45');
+    escribir('Hora de inicio (24 h)', '09:00');
+    escribir('Hora de finalización (24 h)', '10:30');
+    escribir('Nombre del juez', 'Juez Ejemplo');
+    fireEvent.click(screen.getByRole('button', { name: 'Generar y descargar (.zip)' }));
+
+    await waitFor(() => expect(descargas()).toHaveLength(1), { timeout: 8000 });
+    const [bytes, nombre] = descargas()[0]!;
+    expect(nombre).toBe('oficios-sentencia-2587540890012017_00135.zip');
+    const zip = await JSZip.loadAsync(bytes);
+    expect(Object.keys(zip.files)).toHaveLength(6);
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 });

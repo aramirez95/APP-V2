@@ -3,11 +3,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
-import { validarCuerpoInforme, validarOficio, validarPertenencia } from '../src/api/documentos';
+import { validarCuerpoInforme, validarOficio, validarPertenencia, validarSentencia } from '../src/api/documentos';
 import { generarExcel, leerExcel } from '../src/lib/documentos/excel';
 import { fechaLarga, generarInformeSecretarial } from '../src/lib/documentos/informe';
 import { generarOficioCivil } from '../src/lib/documentos/oficio';
 import { generarOficiosPertenencia } from '../src/lib/documentos/pertenencia';
+import { generarRegistroSentencia } from '../src/lib/documentos/sentencia';
+import { ACTA_SENTENCIA, OFICIOS_SENTENCIA, fechaCorrida, horaCorrida, radicadoSentencia, type DatosSentencia } from '../src/lib/documentos/texto-sentencia';
 import {
   OFICIOS_PERTENENCIA,
   esPertenencia,
@@ -392,5 +394,86 @@ describe('oficios de pertenencia', () => {
     expect(() => validarPertenencia({ ...datos, fechaAuto: '2026-02-31' }, true)).toThrow('"fechaAuto"');
     expect(() => validarPertenencia({ ...datos, identificada: '' }, true)).toThrow('"identificada" es obligatorio');
     expect(validarPertenencia({ ...datos, identificada: '' }, false).identificada).toBe('');
+  });
+});
+
+describe('registro de sentencia', () => {
+  const pert = proceso({
+    tipo: 'civil',
+    radicado: '25875408900120170013500',
+    subclasificacion: 'Pertenencia',
+    partes: [
+      parte('demandante', 1, 'Luz Mery Vargas Barrera', { tipo_identificacion: 'Cédula', identificacion: '35.507.065' }),
+      parte('demandado', 1, 'Pedro Pérez'),
+      parte('demandado', 2, 'Ana Gómez'),
+    ],
+  });
+  const datos: DatosSentencia = {
+    primerOficio: 205,
+    fechaSentencia: '2026-03-04',
+    sentenciaTexto: 'PRIMERO: Declarar la pertenencia.',
+    expedicion: 'Bogotá',
+    fmiMayor: '156-1234',
+    predioMayor: 'denominado finca X ubicado en la vereda Y',
+    linderosMayor: 'NORTE: con A',
+    linderosMenor: 'SUR: con B',
+    inscripcionOficio: '0123',
+    fechaInscripcion: '2017-09-22',
+    foliosDemanda: '1 al 40',
+    foliosCertificado: '41 al 45',
+    catastroOficina: 'Guaduas-Cundinamarca',
+    incluirActa: true,
+    actaTexto: 'Se practicaron las pruebas.',
+    horaInicio: '09:00',
+    horaFin: '14:35',
+    juez: 'Juez Ejemplo',
+    secretarioCargo: 'La secretaria,',
+    secretario: 'Secretaria Ejemplo',
+  };
+  const nombres = [...OFICIOS_SENTENCIA.map((o) => o.plantilla), ACTA_SENTENCIA.plantilla];
+
+  it('formatea fechas, radicado y horas como los oficios originales', () => {
+    expect(fechaCorrida('2020-03-04')).toEqual({ larga: '4 de marzo de 2020', corta: '4/03/2020' });
+    expect(radicadoSentencia('25875408900120170013500')).toBe('25 875 40 89 001 2017 00135 00');
+    expect(radicadoSentencia('25875408900120170013500', false)).toBe('25 875 40 89 001 2017 00135');
+    expect(horaCorrida('14:35')).toBe('2:35 p.m.');
+    expect(horaCorrida('09:00')).toBe('9:00 a.m.');
+  });
+
+  it('genera los cinco oficios y el acta sin dejar marcadores ni datos ajenos', async () => {
+    const zipBytes = await generarRegistroSentencia(pert, nombres.map(plantilla), datos, new Date(2026, 2, 16));
+    const zip = await JSZip.loadAsync(zipBytes);
+    const archivos = Object.keys(zip.files).sort();
+    expect(archivos).toHaveLength(6);
+    expect(archivos.some((a) => a.startsWith('Oficio 00205 '))).toBe(true);
+    let todo = '';
+    for (const a of archivos) {
+      const t = await textoDocx(await zip.file(a)!.async('uint8array'));
+      expect(t).not.toMatch(/\{\{/);
+      todo += t + '\n';
+    }
+    expect(todo).toContain('Luz Mery Vargas Barrera');
+    expect(todo).toContain('Pedro Pérez');
+    expect(todo).toContain('25 875 40 89 001 2017 00135 00');
+    expect(todo).toContain('4 de marzo de 2026');
+    expect(todo).toContain('PRIMERO: Declarar la pertenencia.');
+    expect(todo).toContain('2:35 p.m.');
+    expect(todo).toContain('Juez Ejemplo');
+    expect(todo).toContain('(16) de marzo de dos mil veintiséis (2026)');
+    expect(todo).toContain('Guaduas-Cundinamarca');
+  });
+
+  it('sin acta solo genera los cinco oficios', async () => {
+    const zip = await JSZip.loadAsync(await generarRegistroSentencia(pert, nombres.slice(0, 5).map(plantilla), { ...datos, incluirActa: false }));
+    expect(Object.keys(zip.files)).toHaveLength(5);
+  });
+
+  it('valida los datos', () => {
+    expect(validarSentencia(datos).fmiMayor).toBe('156-1234');
+    expect(() => validarSentencia({ ...datos, primerOficio: 0 })).toThrow('"primerOficio"');
+    expect(() => validarSentencia({ ...datos, fechaSentencia: '2026-02-31' })).toThrow('"fechaSentencia"');
+    expect(() => validarSentencia({ ...datos, sentenciaTexto: ' ' })).toThrow('"sentenciaTexto" es obligatorio');
+    expect(() => validarSentencia({ ...datos, juez: '' })).toThrow('"juez"');
+    expect(validarSentencia({ ...datos, incluirActa: false, juez: '' }).juez).toBe('');
   });
 });

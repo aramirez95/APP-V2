@@ -8,6 +8,7 @@ import {
   textosPartes,
   type DatosPertenencia,
 } from '../lib/documentos/texto-pertenencia';
+import { ACTA_SENTENCIA, OFICIOS_SENTENCIA, fechaCorrida, type DatosSentencia } from '../lib/documentos/texto-sentencia';
 import { MIME_EXCEL, MIME_WORD, guardarArchivo, nombreSeguro } from '../lib/documentos/archivo';
 import { cargarPlantilla } from '../lib/documentos/plantillas';
 import { ApiError, rpc } from './client';
@@ -109,6 +110,74 @@ export function validarPertenencia(d: DatosPertenencia, conDocumentos: boolean):
     throw new ApiError(400, '"identificada" es obligatorio');
   }
   return { primerOficio: d.primerOficio, fechaAuto: d.fechaAuto, fmi, expedicion, identificada: d.identificada };
+}
+
+/** Datos del registro de la sentencia; mismas reglas que valida la pantalla. */
+export function validarSentencia(d: DatosSentencia): DatosSentencia {
+  const req = (v: string | undefined, campo: string, max: number): string => {
+    const t = (v ?? '').trim();
+    if (t === '') throw new ApiError(400, `"${campo}" es obligatorio`);
+    if (t.length > max) throw new ApiError(400, `"${campo}" no puede superar ${max} caracteres`);
+    return t;
+  };
+  const opc = (v: string | undefined, campo: string, max: number): string => {
+    const t = (v ?? '').trim();
+    if (t.length > max) throw new ApiError(400, `"${campo}" no puede superar ${max} caracteres`);
+    return t;
+  };
+  if (!Number.isInteger(d.primerOficio) || d.primerOficio < 1 || d.primerOficio > 99_990) {
+    throw new ApiError(400, '"primerOficio" debe ser un número entero entre 1 y 99990');
+  }
+  for (const [campo, v] of [['fechaSentencia', d.fechaSentencia], ['fechaInscripcion', d.fechaInscripcion]] as const) {
+    try {
+      fechaCorrida(v ?? '');
+    } catch {
+      throw new ApiError(400, `"${campo}" debe ser una fecha válida`);
+    }
+  }
+  const largo = 4000;
+  const base = {
+    primerOficio: d.primerOficio,
+    fechaSentencia: d.fechaSentencia,
+    fechaInscripcion: d.fechaInscripcion,
+    sentenciaTexto: req(d.sentenciaTexto, 'sentenciaTexto', largo),
+    expedicion: opc(d.expedicion, 'expedicion', 100),
+    fmiMayor: req(d.fmiMayor, 'fmiMayor', 50),
+    predioMayor: req(d.predioMayor, 'predioMayor', 500),
+    linderosMayor: req(d.linderosMayor, 'linderosMayor', largo),
+    linderosMenor: req(d.linderosMenor, 'linderosMenor', largo),
+    inscripcionOficio: req(d.inscripcionOficio, 'inscripcionOficio', 50),
+    foliosDemanda: req(d.foliosDemanda, 'foliosDemanda', 50),
+    foliosCertificado: req(d.foliosCertificado, 'foliosCertificado', 50),
+    catastroOficina: req(d.catastroOficina, 'catastroOficina', 100),
+    incluirActa: !!d.incluirActa,
+  };
+  if (!base.incluirActa) {
+    return { ...base, actaTexto: '', horaInicio: '', horaFin: '', juez: '', secretarioCargo: '', secretario: '' };
+  }
+  return {
+    ...base,
+    actaTexto: req(d.actaTexto, 'actaTexto', 20000),
+    horaInicio: req(d.horaInicio, 'horaInicio', 20),
+    horaFin: req(d.horaFin, 'horaFin', 20),
+    juez: req(d.juez, 'juez', 100),
+    secretarioCargo: req(d.secretarioCargo, 'secretarioCargo', 100),
+    secretario: req(d.secretario, 'secretario', 100),
+  };
+}
+
+/** Genera los cinco oficios del registro de la sentencia (y el acta) de un proceso de pertenencia en un .zip. */
+export async function oficiosSentencia(radicado: string, datos: DatosSentencia): Promise<void> {
+  const proceso = await obtener('civil', radicado);
+  if (!esPertenencia(proceso)) throw new ApiError(400, 'El proceso no es de pertenencia');
+  const d = validarSentencia(datos);
+  const nombres = [...OFICIOS_SENTENCIA.map((o) => o.plantilla), ...(d.incluirActa ? [ACTA_SENTENCIA.plantilla] : [])];
+  const [{ generarRegistroSentencia }, ...plantillas] = await Promise.all([
+    import('../lib/documentos/sentencia'),
+    ...nombres.map((n) => cargarPlantilla(n)),
+  ]);
+  const bytes = await generarRegistroSentencia(proceso, plantillas, d);
+  guardarArchivo(bytes, `oficios-sentencia-${nombreSeguro(proceso.radicado)}.zip`, 'application/zip');
 }
 
 /** Genera los seis oficios de un proceso de pertenencia y descarga un .zip con ellos. */

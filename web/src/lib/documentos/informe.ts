@@ -20,7 +20,7 @@ export function escapar(s: string): string {
 
 /** Genera el .docx del informe secretarial a partir de la plantilla `public/plantillas/informe-secretarial.docx`. */
 /** Texto para un <w:t>: escapado, y cada salto de línea pasa a ser un salto de línea de Word. */
-function textoWord(s: string): string {
+export function textoWord(s: string): string {
   return s
     .replace(/\r\n?/g, '\n')
     .split('\n')
