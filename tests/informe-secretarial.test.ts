@@ -109,6 +109,11 @@ describe('POST /procesos/civil/:radicado/oficio', () => {
         numero: '0019',
         asunto: 'Comunica terminación proceso por pago total',
         contenido: 'Primer párrafo con <símbolos> & más.\n\nSegundo párrafo.',
+        cargo: 'Gerente',
+        entidad: 'Policía Nacional de Colombia',
+        dependencia: 'Sección Automotores',
+        correo: 'decun.sijin-aut@policia.gov.co',
+        ciudad: 'Bogotá D.C.',
       })
       .buffer()
       .parse(binario)
@@ -124,16 +129,20 @@ describe('POST /procesos/civil/:radicado/oficio', () => {
     expect(texto).toContain('Primer párrafo con <símbolos> & más.');
     expect(texto).toContain('Segundo párrafo.');
     expect(texto).toMatch(/OFICIO No\. 0019/);
+    expect(texto).toContain('Señor (a) Gerente:Policía Nacional de ColombiaSección AutomotoresCorreo: decun.sijin-aut@policia.gov.coBogotá D.C.');
     expect(texto).not.toContain('{{');
   });
 
   it('exige asunto y contenido (400) y existencia del proceso (404)', async () => {
     await crearCivil();
     const url = '/procesos/civil/2587540890012008%2000164/oficio';
-    await ana.post(url).send({ contenido: 'x' }).expect(400);
-    await ana.post(url).send({ asunto: 'x', contenido: '   ' }).expect(400);
-    await ana.post(url).send({ asunto: 'x'.repeat(301), contenido: 'x' }).expect(400);
-    await ana.post('/procesos/civil/NOPE/oficio').send({ asunto: 'a', contenido: 'b' }).expect(404);
-    await request(app).post(url).send({ asunto: 'a', contenido: 'b' }).expect(401);
+    const dest = { cargo: 'Gerente', entidad: 'PN', ciudad: 'Bogotá' };
+    await ana.post(url).send({ ...dest, contenido: 'x' }).expect(400);
+    await ana.post(url).send({ ...dest, asunto: 'x', contenido: '   ' }).expect(400);
+    await ana.post(url).send({ ...dest, asunto: 'x'.repeat(301), contenido: 'x' }).expect(400);
+    await ana.post(url).send({ asunto: 'x', contenido: 'x', entidad: 'PN', ciudad: 'B' }).expect(400); // falta el cargo
+    await ana.post(url).send({ ...dest, asunto: 'x', contenido: 'x', correo: 'no-es-correo' }).expect(400);
+    await ana.post('/procesos/civil/NOPE/oficio').send({ ...dest, asunto: 'a', contenido: 'b' }).expect(404);
+    await request(app).post(url).send({ ...dest, asunto: 'a', contenido: 'b' }).expect(401);
   });
 });

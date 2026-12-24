@@ -12,6 +12,12 @@ export interface DatosOficio {
   asunto: string;
   /** Cuerpo del oficio; los saltos de línea se respetan y una línea en blanco separa los párrafos. */
   contenido: string;
+  /** Destinatario: «Señor (a) {cargo}:», entidad, dependencia (opcional), correo (opcional) y ciudad. */
+  cargo: string;
+  entidad: string;
+  dependencia: string;
+  correo: string;
+  ciudad: string;
 }
 
 /** "Cédula"/"CEDULA" -> "C.C."; el resto de tipos (NIT, etc.) se muestran tal cual. */
@@ -66,6 +72,12 @@ export async function generarOficioCivil(proceso: Proceso, datos: DatosOficio, h
   xml = expandir(xml, '{{demandantes}}', lineasPartes(proceso.partes, 'demandante'));
   xml = expandir(xml, '{{demandados}}', lineasPartes(proceso.partes, 'demandado'));
   xml = expandir(xml, '{{contenido}}', datos.contenido.trim().split(/\r?\n/).map((l) => l.trim()));
+  // Bloque del destinatario; la dependencia y el correo se omiten (línea completa) si no se indican.
+  xml = expandir(xml, '{{dest_cargo}}', [`Señor (a) ${datos.cargo.trim()}:`]);
+  xml = expandir(xml, '{{dest_entidad}}', [datos.entidad.trim()]);
+  xml = expandir(xml, '{{dest_dependencia}}', datos.dependencia.trim() ? [datos.dependencia.trim()] : []);
+  xml = expandir(xml, '{{dest_correo}}', datos.correo.trim() ? [`Correo: ${datos.correo.trim()}`] : []);
+  xml = expandir(xml, '{{dest_ciudad}}', [datos.ciudad.trim()]);
 
   const valores: Record<string, string> = {
     fecha: fechaLarga(hoy),

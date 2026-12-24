@@ -94,12 +94,25 @@ describe('informe secretarial y oficio en el navegador', () => {
     await montar();
     fireEvent.click(await screen.findByRole('button', { name: 'Oficio 2587 0001' }));
     fireEvent.click(screen.getByRole('button', { name: 'Generar y descargar' }));
+    expect(screen.getByText('El cargo es obligatorio.')).toBeInTheDocument();
+    expect(screen.getByText('La entidad es obligatoria.')).toBeInTheDocument();
+    expect(screen.getByText('La ciudad es obligatoria.')).toBeInTheDocument();
     expect(screen.getByText('El asunto es obligatorio.')).toBeInTheDocument();
     expect(descargas()).toHaveLength(0);
+
+    fireEvent.change(screen.getByLabelText('Cargo del destinatario'), { target: { value: 'Gerente' } });
+    fireEvent.change(screen.getByLabelText('Entidad'), { target: { value: 'Policía Nacional de Colombia' } });
+    fireEvent.change(screen.getByLabelText('Dependencia (opcional)'), { target: { value: 'Sección Automotores' } });
+    fireEvent.change(screen.getByLabelText('Correo (opcional)'), { target: { value: 'sin-arroba' } });
+    fireEvent.change(screen.getByLabelText('Ciudad'), { target: { value: 'Bogotá D.C.' } });
 
     fireEvent.change(screen.getByLabelText('Número de oficio (opcional)'), { target: { value: '0019' } });
     fireEvent.change(screen.getByLabelText('Asunto'), { target: { value: 'Comunica terminación por pago total' } });
     fireEvent.change(screen.getByLabelText('Contenido'), { target: { value: 'Primer párrafo & más.\n\nSegundo párrafo.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Generar y descargar' }));
+    expect(screen.getByText('Escribe un correo válido.')).toBeInTheDocument();
+    expect(descargas()).toHaveLength(0);
+    fireEvent.change(screen.getByLabelText('Correo (opcional)'), { target: { value: 'decun.sijin-aut@policia.gov.co' } });
     fireEvent.click(screen.getByRole('button', { name: 'Generar y descargar' }));
 
     await waitFor(() => expect(descargas()).toHaveLength(1));
@@ -110,6 +123,7 @@ describe('informe secretarial y oficio en el navegador', () => {
     expect(texto).toContain('Primer párrafo &amp; más.');
     expect(texto).toContain('Segundo párrafo.');
     expect(texto).toMatch(/OFICIO No\. 0019/);
+    expect(texto).toContain('Señor (a) Gerente:Policía Nacional de ColombiaSección AutomotoresCorreo: decun.sijin-aut@policia.gov.coBogotá D.C.');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(args(llamadas.find((l) => esRpc(l, 'obtener_proceso'))!)).toEqual({ p_tipo: 'civil', p_radicado: '2587 0001' });
     expect(aLaApi(llamadas)).toHaveLength(0);

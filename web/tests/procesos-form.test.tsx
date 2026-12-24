@@ -344,6 +344,9 @@ describe('oficio', () => {
     expect(escrituras(llamadas)).toHaveLength(0);
 
     escribir('Número de oficio (opcional)', '0019');
+    escribir('Cargo del destinatario', 'Gerente');
+    escribir('Entidad', 'Policía Nacional de Colombia');
+    escribir('Ciudad', 'Bogotá D.C.');
     escribir('Asunto', 'Comunica terminación proceso por pago total');
     escribir('Contenido', 'Primer párrafo.\n\nSegundo párrafo.');
     fireEvent.click(screen.getByRole('button', { name: 'Generar y descargar' }));
@@ -355,6 +358,11 @@ describe('oficio', () => {
       numero: '0019',
       asunto: 'Comunica terminación proceso por pago total',
       contenido: 'Primer párrafo.\n\nSegundo párrafo.',
+      cargo: 'Gerente',
+      entidad: 'Policía Nacional de Colombia',
+      dependencia: '',
+      correo: '',
+      ciudad: 'Bogotá D.C.',
     });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
@@ -366,6 +374,9 @@ describe('oficio', () => {
     );
     await montar('/tablero');
     fireEvent.click(await screen.findByRole('button', { name: 'Oficio 2587 0001' }));
+    escribir('Cargo del destinatario', 'Gerente');
+    escribir('Entidad', 'PN');
+    escribir('Ciudad', 'Bogotá');
     escribir('Asunto', 'A');
     escribir('Contenido', 'B');
     fireEvent.click(screen.getByRole('button', { name: 'Generar y descargar' }));

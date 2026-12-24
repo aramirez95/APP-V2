@@ -16,6 +16,7 @@ const MAX_EXCEL_BYTES = 20 * 1024 * 1024;
 const MAX_ASUNTO = 300;
 const MAX_CONTENIDO = 10_000;
 const MAX_NUMERO_OFICIO = 30;
+const MAX_DESTINATARIO = 150;
 
 const normalizar = (radicado: string) => radicado.trim().replace(/\s+/g, ' ');
 
@@ -39,6 +40,11 @@ export interface DatosOficio {
   numero: string;
   asunto: string;
   contenido: string;
+  cargo: string;
+  entidad: string;
+  dependencia: string;
+  correo: string;
+  ciudad: string;
 }
 
 /** Mismos requisitos que antes aplicaba la API: asunto y contenido obligatorios, con sus máximos. */
@@ -52,10 +58,19 @@ export function validarOficio(d: DatosOficio): DatosOficio {
     if (t.length > max) throw new ApiError(400, `"${campo}" no puede superar ${max} caracteres`);
     return t;
   };
+  const correo = (c: string): string => {
+    if (c !== '' && !/^\S+@\S+\.\S+$/.test(c)) throw new ApiError(400, '"correo" no es un correo válido');
+    return c;
+  };
   return {
     numero: texto(d.numero, 'numero', MAX_NUMERO_OFICIO, false),
     asunto: texto(d.asunto, 'asunto', MAX_ASUNTO, true),
     contenido: texto(d.contenido, 'contenido', MAX_CONTENIDO, true),
+    cargo: texto(d.cargo, 'cargo', MAX_DESTINATARIO, true),
+    entidad: texto(d.entidad, 'entidad', MAX_DESTINATARIO, true),
+    dependencia: texto(d.dependencia, 'dependencia', MAX_DESTINATARIO, false),
+    correo: correo(texto(d.correo, 'correo', MAX_DESTINATARIO, false)),
+    ciudad: texto(d.ciudad, 'ciudad', MAX_DESTINATARIO, true),
   };
 }
 

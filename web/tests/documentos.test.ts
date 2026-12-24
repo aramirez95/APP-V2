@@ -124,6 +124,11 @@ describe('oficio civil', () => {
           numero: '0019',
           asunto: 'Comunica terminación proceso por pago total',
           contenido: 'Primer párrafo con <símbolos> & más.\n\nSegundo párrafo.',
+          cargo: 'Gerente',
+          entidad: 'Policía Nacional de Colombia',
+          dependencia: 'Sección Automotores',
+          correo: 'decun.sijin-aut@policia.gov.co',
+          ciudad: 'Bogotá D.C.',
         },
         OFICIO,
         new Date('2026-12-04T12:00:00'),
@@ -138,12 +143,34 @@ describe('oficio civil', () => {
     expect(texto).toContain('Primer párrafo con <símbolos> & más.');
     expect(texto).toContain('Segundo párrafo.');
     expect(texto).toMatch(/OFICIO No\. 0019/);
+    expect(texto).toContain('Señor (a) Gerente:Policía Nacional de ColombiaSección AutomotoresCorreo: decun.sijin-aut@policia.gov.coBogotá D.C.');
+    expect(texto).not.toContain('Ciudad-Respectiva');
+    expect(texto).not.toContain('{{');
+  });
+
+  it('sin dependencia ni correo omite esas líneas del destinatario', async () => {
+    const texto = await textoDocx(
+      await generarOficioCivil(
+        civil,
+        { numero: '', asunto: 'a', contenido: 'b', cargo: 'Alcalde', entidad: 'Alcaldía de Villeta', dependencia: '', correo: '', ciudad: 'Villeta' },
+        OFICIO,
+      ),
+    );
+    expect(texto).toContain('Señor (a) Alcalde:Alcaldía de VilletaVilleta');
+    expect(texto).not.toContain('Correo:');
     expect(texto).not.toContain('{{');
   });
 
   it('exige asunto y contenido y respeta los máximos (mismos mensajes que la API)', () => {
-    const ok = { numero: ' 7 ', asunto: ' a ', contenido: ' b ' };
-    expect(validarOficio(ok)).toEqual({ numero: '7', asunto: 'a', contenido: 'b' });
+    const ok = { numero: ' 7 ', asunto: ' a ', contenido: ' b ', cargo: ' Gerente ', entidad: 'PN', dependencia: '', correo: '', ciudad: ' Bogotá ' };
+    expect(validarOficio(ok)).toEqual({
+      numero: '7', asunto: 'a', contenido: 'b', cargo: 'Gerente', entidad: 'PN', dependencia: '', correo: '', ciudad: 'Bogotá',
+    });
+    expect(() => validarOficio({ ...ok, cargo: '' })).toThrow('"cargo" es obligatorio');
+    expect(() => validarOficio({ ...ok, entidad: ' ' })).toThrow('"entidad" es obligatorio');
+    expect(() => validarOficio({ ...ok, ciudad: '' })).toThrow('"ciudad" es obligatorio');
+    expect(() => validarOficio({ ...ok, correo: 'no-es-correo' })).toThrow('"correo" no es un correo válido');
+    expect(validarOficio({ ...ok, correo: 'a@b.co' }).correo).toBe('a@b.co');
     expect(() => validarOficio({ ...ok, asunto: '' })).toThrow('"asunto" es obligatorio');
     expect(() => validarOficio({ ...ok, contenido: '   ' })).toThrow('"contenido" es obligatorio');
     expect(() => validarOficio({ ...ok, asunto: 'x'.repeat(301) })).toThrow('"asunto" no puede superar 300 caracteres');
