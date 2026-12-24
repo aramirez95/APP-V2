@@ -102,6 +102,18 @@ describe('usuario aprobado', () => {
     expect(rows).toEqual([{ tipo: 'civil', partes: 1 }]);
   });
 
+  it('consulta (Ver) un proceso ajeno con todas sus partes, sin poder modificarlo ni eliminarlo', async () => {
+    const l = navegador(db, luis);
+    const r = await l.obtener('civil', 'A 1');
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ radicado: 'A 1', user_id: ana, partes: [{ rol: 'demandante', nombre: 'X' }] });
+    expect((await l.listar('civil')).body).toMatchObject({ total: 1 });
+    expect((await l.actualizar('civil', 'A 1', { radicado: 'A 1', observaciones: 'x' })).status).toBe(403);
+    expect((await l.eliminar('civil', 'A 1')).status).toBe(403);
+    const { rows } = await db.query('SELECT user_id, observaciones FROM public.procesos');
+    expect(rows).toEqual([{ user_id: ana, observaciones: null }]);
+  });
+
   it('las funciones de escritura no permiten tocar lo ajeno ni crear a nombre de otro', async () => {
     const l = navegador(db, luis);
     expect((await l.actualizar('civil', 'A 1', { estado: 'Hackeado' })).status).toBe(403);

@@ -404,6 +404,8 @@ describe('eliminación', () => {
     expect(screen.queryByRole('button', { name: 'Eliminar AJENO' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Modificar AJENO' })).not.toBeInTheDocument();
     expect(screen.getByText('Solo lectura')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ver AJENO' })).toHaveAttribute('href', '/registros/civil/AJENO');
+    expect(screen.getByRole('link', { name: 'Ver LIBRE' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Eliminar LIBRE' })).toBeInTheDocument();
   });
 

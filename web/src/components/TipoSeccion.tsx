@@ -283,6 +283,17 @@ export function TipoSeccion({ tipo, filtros, recarga, equipo, onReasignado }: Pr
                             </button>
                           </ConAyuda>
                         )}
+                        {confirmando !== p.id && (
+                          <ConAyuda texto="Muestra todos los datos del proceso y sus partes, sin posibilidad de modificarlos.">
+                            <Link
+                              className="accion"
+                              to={`/registros/${tipo}/${encodeURIComponent(p.radicado)}`}
+                              aria-label={`Ver ${p.radicado}`}
+                            >
+                              Ver
+                            </Link>
+                          </ConAyuda>
+                        )}
                         {!puedeEditar(p) ? (
                           <ConAyuda texto="Este proceso está a cargo de otra persona: solo ella puede modificarlo o eliminarlo.">
                             <span className="solo-lectura" tabIndex={0}>
@@ -301,15 +312,6 @@ export function TipoSeccion({ tipo, filtros, recarga, equipo, onReasignado }: Pr
                           </span>
                         ) : (
                           <>
-                            <ConAyuda texto="Muestra todos los datos del proceso y sus partes, sin posibilidad de modificarlos.">
-                              <Link
-                                className="accion"
-                                to={`/registros/${tipo}/${encodeURIComponent(p.radicado)}`}
-                                aria-label={`Ver ${p.radicado}`}
-                              >
-                                Ver
-                              </Link>
-                            </ConAyuda>
                             <ConAyuda texto="Abre el formulario para corregir los datos del proceso y sus partes.">
                               <Link
                                 className="accion accion-modificar"
