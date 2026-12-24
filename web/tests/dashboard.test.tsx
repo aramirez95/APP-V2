@@ -150,9 +150,19 @@ describe('filtros', () => {
         esRpc(l, 'clasificaciones_procesos')
           ? { status: 200, body: [{ valor: 'Ejecutivo', total: 2 }, { valor: 'Verbal', total: 1 }] }
           : undefined,
+      (l) =>
+        esRpc(l, 'subclasificaciones_procesos')
+          ? { status: 200, body: [{ valor: 'Singular', total: 2 }, { valor: null, total: 1 }] }
+          : undefined,
+      (l) =>
+        esRpc(l, 'autos_seguir_adelante_procesos')
+          ? { status: 200, body: [{ valor: 'SI', total: 2 }, { valor: 'NO', total: 1 }] }
+          : undefined,
     );
     await montar();
     await screen.findByRole('option', { name: 'Verbal' });
+    expect(await screen.findByRole('option', { name: 'Sin subclasificación' })).toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: 'SI' })).toBeInTheDocument();
     const antes = listados(llamadas).length;
 
     fireEvent.change(screen.getByLabelText('Número de proceso'), { target: { value: '2587 00025' } });
@@ -160,6 +170,8 @@ describe('filtros', () => {
     fireEvent.change(screen.getByLabelText('Número de identificación'), { target: { value: '8909039388' } });
     fireEvent.change(screen.getByLabelText('Jurisdicción'), { target: { value: 'Civil' } });
     fireEvent.change(screen.getByLabelText('Clasificación'), { target: { value: 'Verbal' } });
+    fireEvent.change(screen.getByLabelText('Subclasificación'), { target: { value: 'Singular' } });
+    fireEvent.change(screen.getByLabelText('Auto de seguir adelante con la ejecución'), { target: { value: 'SI' } });
     fireEvent.change(screen.getByLabelText('Estado'), { target: { value: 'Despacho' } });
     fireEvent.click(screen.getByRole('checkbox', { name: 'Solo mis procesos' }));
     fireEvent.click(screen.getByRole('button', { name: 'Buscar' }));
@@ -173,6 +185,8 @@ describe('filtros', () => {
           identificacion: '8909039388',
           jurisdiccion: 'Civil',
           clasificacion: 'Verbal',
+          subclasificacion: 'Singular',
+          auto_seguir_adelante: 'SI',
           estado: 'Despacho',
           mios: true,
         },

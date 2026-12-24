@@ -4,6 +4,8 @@ import { TIPOS, type Tipo } from './tipos';
 export const SIN_ESTADO = 'Sin estado';
 export const SIN_JURISDICCION = 'Sin jurisdicción';
 export const SIN_CLASIFICACION = 'Sin clasificación';
+export const SIN_SUBCLASIFICACION = 'Sin subclasificación';
+export const SIN_DATO = 'Sin dato';
 
 export type Alcance = 'todos' | 'mios';
 

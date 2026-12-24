@@ -504,7 +504,8 @@ $$;
 /**
  * Procesos de los tipos indicados (null = todos) que cumplen los filtros del tablero. La usan la búsqueda,
  * el resumen y el gráfico por año, de modo que listados, indicadores y gráficos siempre cuadran.
- * Filtros (todos opcionales): q, radicado, nombre, identificacion, estado, jurisdiccion, clasificacion,
+ * Filtros (todos opcionales): q, radicado, nombre, identificacion, estado, jurisdiccion, clasificacion, subclasificacion,
+ * auto_seguir_adelante (solo civiles),
  * mios (true = solo los propios). SECURITY INVOKER: la llaman funciones SECURITY DEFINER, así que lee la tabla
  * con los permisos del propietario; el control de acceso (cuenta aprobada, rol que solo consulta) va dentro.
  */
@@ -536,6 +537,11 @@ begin
       and privado.coincide(pr.estado, f ->> 'estado', 'Sin estado')
       and privado.coincide(pr.jurisdiccion, f ->> 'jurisdiccion', 'Sin jurisdicción')
       and privado.coincide(pr.clasificacion, f ->> 'clasificacion', 'Sin clasificación')
+      and privado.coincide(pr.subclasificacion, f ->> 'subclasificacion', 'Sin subclasificación')
+      -- Campo propio de los procesos civiles: con este filtro solo pueden coincidir los civiles.
+      and (privado.minus(f ->> 'auto_seguir_adelante') is null or (pr.tipo = 'civil' and privado.coincide(
+        (select c.auto_seguir_adelante from public.proceso_civil c where c.proceso_id = pr.id),
+        f ->> 'auto_seguir_adelante', 'Sin dato')))
       and (v_radicado is null or strpos(replace(lower(pr.radicado), ' ', ''), v_radicado) > 0)
       and (v_ident is null or exists (
         select 1 from public.partes pa where pa.proceso_id = pr.id
@@ -554,7 +560,7 @@ $$;
 /**
  * Procesos de un tipo con filtros y paginación → {total, items}.
  * Filtros (todos opcionales): q, radicado, nombre, identificacion, estado, jurisdiccion,
- * clasificacion, mios (true = solo los propios). p_limit entre 1 y 200.
+ * clasificacion, subclasificacion, mios (true = solo los propios). p_limit entre 1 y 200.
  */
 create or replace function public.buscar_procesos(
   p_tipo text, p_filtros jsonb default '{}', p_limit integer default 50, p_offset integer default 0
@@ -724,6 +730,17 @@ $$;
 create or replace function public.clasificaciones_procesos() returns table (valor text, total integer)
 language sql stable security invoker set search_path = '' as $$
   select btrim(pr.clasificacion), count(*)::integer from public.procesos pr group by 1;
+$$;
+
+create or replace function public.autos_seguir_adelante_procesos() returns table (valor text, total integer)
+language sql stable security invoker set search_path = '' as $$
+  select btrim(c.auto_seguir_adelante), count(*)::integer
+  from public.proceso_civil c join public.procesos pr on pr.id = c.proceso_id group by 1;
+$$;
+
+create or replace function public.subclasificaciones_procesos() returns table (valor text, total integer)
+language sql stable security invoker set search_path = '' as $$
+  select btrim(pr.subclasificacion), count(*)::integer from public.procesos pr group by 1;
 $$;
 
 /**
@@ -943,7 +960,7 @@ begin
     where n.nspname = 'privado'
        or (n.nspname = 'public' and p.proname in (
          'es_aprobado', 'es_superadmin', 'puede_modificar', 'buscar_procesos', 'obtener_proceso', 'guardar_proceso',
-         'eliminar_procesos', 'importar_procesos', 'resumen_procesos', 'clasificaciones_procesos',
+         'eliminar_procesos', 'importar_procesos', 'resumen_procesos', 'clasificaciones_procesos', 'subclasificaciones_procesos', 'autos_seguir_adelante_procesos',
          'cambiar_estado_usuario', 'actualizar_perfil_usuario', 'restablecer_contrasena', 'eliminar_usuario', 'procesos_por_anio',
          'reasignar_procesos', 'reasignar_procesos_de_usuario', 'procesos_por_propietario'))
   loop
@@ -956,7 +973,7 @@ grant execute on function
   public.es_aprobado(), public.es_superadmin(), public.puede_modificar(),
   public.buscar_procesos(text, jsonb, integer, integer), public.obtener_proceso(text, text),
   public.guardar_proceso(text, jsonb, text), public.eliminar_procesos(text, text[]),
-  public.importar_procesos(jsonb, text[], text), public.resumen_procesos(text[], jsonb), public.clasificaciones_procesos(),
+  public.importar_procesos(jsonb, text[], text), public.resumen_procesos(text[], jsonb), public.clasificaciones_procesos(), public.subclasificaciones_procesos(), public.autos_seguir_adelante_procesos(),
   public.procesos_por_anio(text[], jsonb),
   public.cambiar_estado_usuario(uuid, text), public.actualizar_perfil_usuario(uuid, text, text),
   public.restablecer_contrasena(uuid, text), public.eliminar_usuario(uuid),

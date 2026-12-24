@@ -79,7 +79,7 @@ export const descargarOficio = (token: string, radicado: string, datos: DatosOfi
 export function exportarExcel(token: string, filtros: Filtros, tipo?: Tipo) {
   if (!viaApi()) return navegador.exportarAExcel(filtros, tipo);
   const p = new URLSearchParams();
-  for (const campo of ['radicado', 'nombre', 'identificacion', 'jurisdiccion', 'clasificacion', 'estado'] as const) {
+  for (const campo of ['radicado', 'nombre', 'identificacion', 'jurisdiccion', 'clasificacion', 'subclasificacion', 'auto_seguir_adelante', 'estado'] as const) {
     const v = filtros[campo].trim();
     if (v !== '') p.set(campo, v);
   }

@@ -14,7 +14,7 @@ import { parseInformeBody, parseOficioBody } from './validation.js';
 type ModoImportacion = 'upsert' | 'sync' | 'eliminar';
 const MODOS: readonly ModoImportacion[] = ['upsert', 'sync', 'eliminar'];
 const PAGINA_EXPORTACION = 200;
-const FILTROS = ['q', 'radicado', 'nombre', 'identificacion', 'estado', 'jurisdiccion', 'clasificacion'] as const;
+const FILTROS = ['q', 'radicado', 'nombre', 'identificacion', 'estado', 'jurisdiccion', 'clasificacion', 'subclasificacion', 'auto_seguir_adelante'] as const;
 
 function textoQuery(req: Request, nombre: string): string | undefined {
   const v = req.query[nombre];

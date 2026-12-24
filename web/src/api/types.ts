@@ -47,6 +47,8 @@ export interface Catalogos {
   estados: string[];
   jurisdicciones: string[];
   clasificaciones: string[];
+  subclasificaciones: string[];
+  autosSeguirAdelante: string[];
 }
 
 export type ModoImportacion = 'upsert' | 'sync' | 'eliminar';
@@ -66,6 +68,9 @@ export interface Filtros {
   identificacion: string;
   jurisdiccion: string;
   clasificacion: string;
+  subclasificacion: string;
+  /** Solo procesos civiles. */
+  auto_seguir_adelante: string;
   estado: string;
   mios: boolean;
 }

@@ -15,7 +15,7 @@ export function FiltrosForm({ filtros, catalogos, onAplicar, onLimpiar }: Props)
 
   const texto = (campo: 'radicado' | 'nombre' | 'identificacion') => (e: React.ChangeEvent<HTMLInputElement>) =>
     setBorrador((b) => ({ ...b, [campo]: e.target.value }));
-  const lista = (campo: 'jurisdiccion' | 'clasificacion' | 'estado') => (e: React.ChangeEvent<HTMLSelectElement>) =>
+  const lista = (campo: 'jurisdiccion' | 'clasificacion' | 'subclasificacion' | 'auto_seguir_adelante' | 'estado') => (e: React.ChangeEvent<HTMLSelectElement>) =>
     setBorrador((b) => ({ ...b, [campo]: e.target.value }));
 
   function onSubmit(e: FormEvent) {
@@ -24,7 +24,7 @@ export function FiltrosForm({ filtros, catalogos, onAplicar, onLimpiar }: Props)
   }
 
   const select = (
-    campo: 'jurisdiccion' | 'clasificacion' | 'estado',
+    campo: 'jurisdiccion' | 'clasificacion' | 'subclasificacion' | 'auto_seguir_adelante' | 'estado',
     etiqueta: string,
     opciones: string[] | undefined,
   ) => (
@@ -63,6 +63,8 @@ export function FiltrosForm({ filtros, catalogos, onAplicar, onLimpiar }: Props)
       </div>
       {select('jurisdiccion', 'Jurisdicción', catalogos?.jurisdicciones)}
       {select('clasificacion', 'Clasificación', catalogos?.clasificaciones)}
+      {select('subclasificacion', 'Subclasificación', catalogos?.subclasificaciones)}
+      {select('auto_seguir_adelante', 'Auto de seguir adelante con la ejecución', catalogos?.autosSeguirAdelante)}
       {select('estado', 'Estado', catalogos?.estados)}
       <div className="campo campo-check">
         <label>

@@ -22,6 +22,8 @@ const SIN_FILTROS: Filtros = {
   identificacion: '',
   jurisdiccion: '',
   clasificacion: '',
+  subclasificacion: '',
+  auto_seguir_adelante: '',
   estado: '',
   mios: false,
 };
@@ -38,6 +40,8 @@ function leerUrl(p: URLSearchParams): { tipos: Tipo[]; filtros: Filtros } {
       identificacion: p.get('identificacion') ?? '',
       jurisdiccion: p.get('jurisdiccion') ?? '',
       clasificacion: p.get('clasificacion') ?? '',
+      subclasificacion: p.get('subclasificacion') ?? '',
+      auto_seguir_adelante: p.get('auto_seguir_adelante') ?? '',
       estado: p.get('estado') ?? '',
       mios: p.get('mios') === '1',
     },
@@ -47,7 +51,7 @@ function leerUrl(p: URLSearchParams): { tipos: Tipo[]; filtros: Filtros } {
 function escribirUrl(tipos: Tipo[], f: Filtros): URLSearchParams {
   const p = new URLSearchParams();
   if (tipos.length !== TIPOS.length) p.set('tipos', tipos.join(','));
-  for (const campo of ['radicado', 'nombre', 'identificacion', 'jurisdiccion', 'clasificacion', 'estado'] as const) {
+  for (const campo of ['radicado', 'nombre', 'identificacion', 'jurisdiccion', 'clasificacion', 'subclasificacion', 'auto_seguir_adelante', 'estado'] as const) {
     if (f[campo].trim() !== '') p.set(campo, f[campo].trim());
   }
   if (f.mios) p.set('mios', '1');

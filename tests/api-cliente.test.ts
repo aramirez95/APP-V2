@@ -369,6 +369,43 @@ describe('filtros por campo: radicado, nombre, identificación y clasificación'
     expect(radicados(await ana.listar('civil', { clasificacion: 'Sin clasificación' }))).toEqual(['2587540890012008 00017']);
   });
 
+  it('subclasificación: coincidencia exacta, "Sin subclasificación", combinable con clasificación, y su catálogo', async () => {
+    await ana.crear('civil', { radicado: 'S 1', clasificacion: 'Ejecutivo', subclasificacion: 'Singular' });
+    await ana.crear('civil', { radicado: 'S 2', clasificacion: 'Verbal', subclasificacion: 'Singular' });
+    await ana.crear('civil', { radicado: 'S 3', clasificacion: 'Ejecutivo', subclasificacion: 'Hipotecario' });
+    expect(radicados(await ana.listar('civil', { subclasificacion: 'singular' }))).toEqual(['S 1', 'S 2']);
+    expect(radicados(await ana.listar('civil', { subclasificacion: 'Singular', clasificacion: 'Verbal' }))).toEqual(['S 2']);
+    expect(radicados(await ana.listar('civil', { subclasificacion: 'Sin subclasificación' }))).toEqual([
+      '2587540890012005 00025',
+      '2587540890012007 00203',
+      '2587540890012008 00017',
+    ]);
+    const filas = await ana.rpc<{ valor: string | null; total: number }[]>('subclasificaciones_procesos');
+    expect(filas.filter((f) => f.valor !== null).sort((a, b) => a.valor!.localeCompare(b.valor!))).toEqual([
+      { valor: 'Hipotecario', total: 1 },
+      { valor: 'Singular', total: 2 },
+    ]);
+  });
+
+  it('auto de seguir adelante: filtra solo civiles, "Sin dato" y su catálogo', async () => {
+    await ana.crear('civil', { radicado: 'D 1', detalle: { auto_seguir_adelante: 'SI' } });
+    await ana.crear('civil', { radicado: 'D 2', detalle: { auto_seguir_adelante: 'NO' } });
+    await ana.crear('penal', { radicado: 'D 3', detalle: { delito: 'Hurto' } });
+    expect(radicados(await ana.listar('civil', { auto_seguir_adelante: 'si' }))).toEqual(['D 1']);
+    expect(radicados(await ana.listar('civil', { auto_seguir_adelante: 'Sin dato' }))).toEqual([
+      '2587540890012005 00025',
+      '2587540890012007 00203',
+      '2587540890012008 00017',
+    ]);
+    // Los demás tipos no tienen este campo: con el filtro activo no coinciden.
+    expect((await ana.listar('penal', { auto_seguir_adelante: 'SI' })).body.total).toBe(0);
+    const filas = await ana.rpc<{ valor: string | null; total: number }[]>('autos_seguir_adelante_procesos');
+    expect(filas.filter((f) => f.valor !== null).sort((a, b) => a.valor!.localeCompare(b.valor!))).toEqual([
+      { valor: 'NO', total: 1 },
+      { valor: 'SI', total: 1 },
+    ]);
+  });
+
   it('las clasificaciones existentes se agrupan con su total', async () => {
     const filas = await ana.rpc<{ valor: string | null; total: number }[]>('clasificaciones_procesos');
     expect(filas.sort((a, b) => String(a.valor).localeCompare(String(b.valor)))).toEqual([
